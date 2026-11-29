@@ -45,6 +45,11 @@
 
 #include <cstdint>
 
+// decimalrem (轮 96): decimal.GetBits returns a GC-managed array; the return
+// type lives at il2cpp:: scope (il2cpp_array.h), forward-declared here so the
+// icall signature below can name it.
+namespace il2cpp { struct Il2CppArray; }
+
 namespace il2cpp { namespace runtime {
 
 // System.Decimal's raw 16-byte image (see header comment). static_assert
@@ -150,6 +155,20 @@ int64_t icall_decimal_to_int64(const Il2CppDecimal* d);
 uint32_t icall_decimal_to_uint32(const Il2CppDecimal* d);
 uint64_t icall_decimal_to_uint64(const Il2CppDecimal* d);
 
+// --- probe-decnarrow: the narrow truncating conversions (op_Explicit) --------
+// Decimal.ToByte/ToSByte/ToInt16/ToUInt16 (Decimal.cs:703/724/744/819) and
+// op_Explicit(decimal)->char (:926) all TRUNCATE toward zero first, then
+// range-check the NARROW target and throw OverflowException on failure. These
+// are the explicit-cast contract -- distinct from the ROUNDING
+// *_to_*_round family below (System.Convert). The signed forms range-check the
+// truncated int64; the unsigned forms use the truncated uint64 (a negative
+// value throws there). Every result rides the int32 ABI slot (the narrow
+// carrier), like the existing *_round entries.
+int32_t icall_decimal_to_byte(const Il2CppDecimal* d);
+int32_t icall_decimal_to_sbyte(const Il2CppDecimal* d);
+int32_t icall_decimal_to_int16(const Il2CppDecimal* d);
+int32_t icall_decimal_to_uint16(const Il2CppDecimal* d);
+
 // --- P0 (p0conv2): System.Convert's ROUNDING conversions --------------------
 // Convert.ToInt32/ToInt64/ToUInt32/ToUInt64(decimal) on net48 do NOT truncate:
 // they round the value to the nearest INTEGER, ties to EVEN (banker's
@@ -181,10 +200,48 @@ int32_t icall_decimal_to_sbyte_round(const Il2CppDecimal* d);
 int32_t icall_decimal_to_int16_round(const Il2CppDecimal* d);
 int32_t icall_decimal_to_uint16_round(const Il2CppDecimal* d);
 
+// decimalrem (轮 96): decimal op_Increment / op_Decrement (net48
+// `operator ++/--(decimal d)` = Add(d, 1) / Subtract(d, 1) -- the netcore
+// Decimal.cs:963/966 source, verified on the net48 oracle by reflection:
+// op_Increment(1.5m)=2.5, op_Decrement(1.5m)=0.5, op_Increment(0m)=1,
+// op_Decrement(0m)=-1, op_Increment(decimal.MaxValue)=OverflowException) and
+// op_UnaryPlus (net48 `operator +(decimal d) => d` -- the identity, :959).
+// Result-slot-first (T3 contract).
+void icall_decimal_increment(Il2CppDecimal* result, const Il2CppDecimal* d);
+void icall_decimal_decrement(Il2CppDecimal* result, const Il2CppDecimal* d);
+
+// decimalrem (轮 96): the four named narrowing entry points Decimal.ToByte/
+// ToSByte/ToInt16/ToUInt16 (net48 decimal.cs:703/724/744/819) -- the SAME
+// truncate-then-range-check contract as the op_Explicit narrow family above
+// (probe-decnarrow pins both spellings), reached through the public method
+// names. Result rides the int32 ABI slot.
+int32_t icall_decimal_to_byte_value(const Il2CppDecimal* d);
+int32_t icall_decimal_to_sbyte_value(const Il2CppDecimal* d);
+int32_t icall_decimal_to_int16_value(const Il2CppDecimal* d);
+int32_t icall_decimal_to_uint16_value(const Il2CppDecimal* d);
+
 // --- T1: misc ---------------------------------------------------------------
 // DecCalc.GetHashCode (DecCalc.cs:1854-1871): canonicalizes the scale
 // (Unscale) before hashing so 1.00m and 1m hash alike.
 int32_t icall_decimal_get_hash_code(const Il2CppDecimal* d);
+
+// decimalrem (轮 96): the net48 IConvertible.GetTypeCode contract for the
+// System.Decimal value type -- the constant TypeCode.Decimal == 15 (net48
+// mscorlib typecode.cs; the runtime's icall_object_get_type_code table returns
+// the same 15 for the System.Decimal box). The receiver is a const value-slot
+// pointer, but the answer is a compile-time constant: the icall takes the
+// receiver so the mapping's arg shape matches the instance-call ABI.
+int32_t icall_decimal_get_type_code(const Il2CppDecimal* d);
+
+// decimalrem (轮 96): decimal.FromOACurrency(long) / ToOACurrency(decimal)
+// (net48 decimal.cs:190/220). A Currency is a decimal with 4 fractional
+// digits; the Int64 representation is the value * 10000 (129900 == 12.99).
+// FromOACurrency strips trailing zero digits into the scale (0 -> scale 4
+// with a zero mantissa, i.e. "0.0000"); ToOACurrency rounds half-to-even to
+// 4 digits then multiplies by 10000, throwing OverflowException past
+// long range. Result-slot-first (FromOACurrency); ToOACurrency returns int64.
+void icall_decimal_from_oa_currency(Il2CppDecimal* result, int64_t cy);
+int64_t icall_decimal_to_oa_currency(const Il2CppDecimal* d);
 
 // Floating-point conversions (the netcore21+ audit closure -- VarDecFromR4/R8
 // and VarR4/R8FromDec). ctor_double rounds to 15 significant digits (the
@@ -198,6 +255,17 @@ void icall_decimal_ctor_double(Il2CppDecimal* out, double value);
 void icall_decimal_ctor_float(Il2CppDecimal* out, float value);
 double icall_decimal_to_double(const Il2CppDecimal* d);
 float icall_decimal_to_float(const Il2CppDecimal* d);
+
+// decimalrem (轮 96): decimal.GetBits(decimal) -- net48 returns a fresh int32[4]
+// { lo, mid, hi, flags } (Decimal.cs:528-531: new int[] { d.lo, d.mid, d.hi,
+// d.flags }). The 16-byte Il2CppDecimal image is byte-identical to the .NET
+// struct, so the four words are the struct's own fields (flags is the raw
+// flags word: bit31 sign, bits16-23 scale). Returns a GC-managed
+// il2cpp::Il2CppArray* (a VALUE array -- elemSize 4, isRefElement false).
+// il2cpp::Il2CppArray is forward-declared by il2cpp_array.h, which decimal.cpp
+// includes; the return type is spelled with the qualified name because this
+// header opens namespace il2cpp::runtime.
+il2cpp::Il2CppArray* icall_decimal_get_bits(const Il2CppDecimal* d);
 
 } // namespace runtime
 } // namespace il2cpp

@@ -1933,6 +1933,30 @@ public static partial class MethodRefResolver
             case "System.UInt16":
             case "System.UInt32":
             case "System.UInt64":
+                // numparse (轮 100): the NumberStyles/IFormatProvider-aware
+                // Parse/TryParse shapes live in MethodMap.ParseStyles.cs
+                // (TryMapIntegerParse); Boolean keeps its existing arms because
+                // it has no NumberStyles overload.
+                //
+                // 轮 119: the GetTypeCode family lives in the SAME file --
+                // TryMapParseStyles answers it for every owner here (the
+                // TypeCodeKind table). Boolean must NOT be excluded (it has
+                // GetTypeCode but no NumberStyles overload), so the guard
+                // narrows to the Parse/TryParse names the integer grammar
+                // owns.
+                if (owner != "System.Boolean" && name is "Parse" or "TryParse"
+                    && TryMapParseStyles(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type) is { } intStyleMapped)
+                    return intStyleMapped;
+                // 轮 119: the GetTypeCode family is answered by the SAME file
+                // for every owner in this case -- route it BEFORE the
+                // Parse/TryParse guard (the guard would skip a GetTypeCode
+                // call for the narrow owners).
+                if (name == "GetTypeCode"
+                    && TryMapParseStyles(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type) is { } narrowTcMapped)
+                    return narrowTcMapped;
+                if (owner == "System.Boolean"
+                    && TryMapParseStyles(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type) is { } boolTcMapped)
+                    return boolTcMapped;
                 // Format first (uint/ulong ToString(format) ride the signed
                 // custom engines -- see MethodMap.Format.cs), ValueType
                 // fallback for the rest.
@@ -1942,7 +1966,10 @@ public static partial class MethodRefResolver
                 // D-CHA-2: the char STATIC surface (IsDigit/IsLetter/ToUpper
                 // ...) is TryMapChar (MethodMap.Char.cs); the instance surface
                 // (ToString()/Equals(object)) falls through to TryMapValueType.
-                return TryMapChar(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type)
+                // 轮 119: the GetTypeCode family (TryMapParseStyles) precedes
+                // both -- Char.GetTypeCode() is the publicapi row.
+                return TryMapParseStyles(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type)
+                    ?? TryMapChar(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type)
                     ?? TryMapValueType(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type);
             case "System.ValueType":
                 // Value-type GetHashCode wiring (audit section 5 #5): the constrained
@@ -2377,6 +2404,14 @@ public static partial class MethodRefResolver
                 // re-resolve carries the DeflateStream hint).
                 if (receiverType == "System.IO.Compression.DeflateStream")
                     return TryMapDeflate(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type);
+                // 轮 108: a Console standard-stream receiver (the tracked
+                // "System.Console.StdStream" pseudo-type) routes the Stream
+                // member calls to the __ConsoleStream icalls -- the generic
+                // stream icalls would treat it as a FileStream/MemoryStream
+                // handle object and answer wrong (Length/Position/Read throw
+                // NotSupportedException on a real __ConsoleStream).
+                if (receiverType == "System.Console.StdStream")
+                    return TryMapConsoleStdStream(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type);
                 return TryMapStreamIO(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type, MethodSignatureCoder.Decode(md, sigHandle).ParamTypes)
                     ?? TryMapProcess(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type);
             case "System.IO.Compression.DeflateStream": return TryMapDeflate(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type);

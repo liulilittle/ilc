@@ -781,6 +781,180 @@ if (total > int64_t(0x7FFFFFFFFFFFFFFFLL) - fracTicks) return 2;
     return 1;
 }
 
+//------------------------------------------------------------------------------
+// 轮 98: TimeSpan.ParseExact -- the net48 "c" and "g" invariant formats.
+//
+// "g" (short) grammar, probe-pinned on net48:
+//   [sign] d                 -> d days
+//   [sign] hh:mm             -> hh hours, mm minutes
+//   [sign] hh:mm:ss[.frac]   -> hh:mm:ss with 1..7 fraction digits
+// A "d." prefix is NOT accepted (ParseExact("1.02:03:04","g") ->
+// FormatException), so the days form is a LONE number.
+//------------------------------------------------------------------------------
+int32_t TryParseTimespanGCore(const char16_t* s, int32_t len, Il2CppTimeSpan& outTs)
+{
+    const char16_t* p = s;
+    const char16_t* const end = s + len;
+    auto IsWs = [](char16_t ch) -> bool
+    {
+        return ch == u' ' || ch == u'\t' || ch == u'\r' || ch == u'\n';
+    };
+    auto IsDigit = [](char16_t ch) -> bool { return ch >= u'0' && ch <= u'9'; };
+    auto ParseNum = [&](int64_t& v) -> int32_t
+    {
+        v = 0;
+        bool any = false;
+        while (p < end && IsDigit(*p))
+        {
+            any = true;
+            int64_t d = *p - u'0';
+            if (v > (int64_t(0x7FFFFFFFFFFFFFFFLL) - d) / 10) return 2;
+            v = v * 10 + d;
+            ++p;
+        }
+        return any ? 0 : 1;
+    };
+
+    while (p < end && IsWs(*p)) ++p;
+    bool neg = false;
+    if (p < end && *p == u'-')
+    {
+        neg = true;
+        ++p;
+    }
+
+    int64_t groups[3];
+    int32_t gn = 0;
+    int32_t r = ParseNum(groups[gn]);
+    if (r == 1) return 0;
+    if (r == 2) return 2;
+    ++gn;
+
+    int64_t fracTicks = 0;
+    if (p < end && *p == u':')
+    {
+        ++p;
+        r = ParseNum(groups[gn]);
+        if (r == 1) return 0;
+        if (r == 2) return 2;
+        ++gn;
+        if (p < end && *p == u':')
+        {
+            ++p;
+            r = ParseNum(groups[gn]);
+            if (r == 1) return 0;
+            if (r == 2) return 2;
+            ++gn;
+            if (p < end && *p == u'.')
+            {
+                ++p;
+                int32_t digits = 0;
+                int64_t frac = 0;
+                while (p < end && IsDigit(*p))
+                {
+                    ++digits;
+                    if (digits > 7) return 0;
+                    frac = frac * 10 + (*p - u'0');
+                    ++p;
+                }
+                if (digits == 0) return 0;
+                while (digits < 7) { frac *= 10; ++digits; }
+                fracTicks = frac;
+            }
+        }
+        else if (p < end && *p == u'.')
+        {
+            // "hh:mm.frac" is not a net48 "g" layout (only ss takes a fraction).
+            return 0;
+        }
+    }
+    else if (p < end && *p == u'.')
+    {
+        // "d. ..." / "d." is not a "g" layout.
+        return 0;
+    }
+
+    while (p < end && IsWs(*p)) ++p;
+    if (p != end) return 0;
+
+    int64_t hours = 0, minutes = 0, seconds = 0;
+    switch (gn)
+    {
+        case 1:
+        {
+            // net48 "g" lone number is DAYS (probe-pinned: ParseExact("3","g")
+            // == 3.00:00:00, i.e. 3 * 86400s).
+            const int64_t days = groups[0];
+            if (days > int64_t(0x7FFFFFFFFFFFFFFFLL) / 864000000000LL) return 2;
+            int64_t total = days * 864000000000LL;
+            if (neg) total = -total;
+            outTs = Il2CppTimeSpan(total);
+            return 1;
+        }
+        case 2: hours = groups[0]; minutes = groups[1]; break;
+        case 3: hours = groups[0]; minutes = groups[1]; seconds = groups[2]; break;
+        default: return 0;
+    }
+
+    const int64_t TicksPerHour = 36000000000LL;
+    const int64_t TicksPerMinute = 600000000LL;
+    const int64_t TicksPerSecond = 10000000LL;
+    if (hours > int64_t(0x7FFFFFFFFFFFFFFFLL) / TicksPerHour) return 2;
+    if (minutes > int64_t(0x7FFFFFFFFFFFFFFFLL) / TicksPerMinute) return 2;
+    if (seconds > int64_t(0x7FFFFFFFFFFFFFFFLL) / TicksPerSecond) return 2;
+    int64_t total = 0;
+    if (total > int64_t(0x7FFFFFFFFFFFFFFFLL) - hours * TicksPerHour) return 2;
+    total += hours * TicksPerHour;
+    if (total > int64_t(0x7FFFFFFFFFFFFFFFLL) - minutes * TicksPerMinute) return 2;
+    total += minutes * TicksPerMinute;
+    if (total > int64_t(0x7FFFFFFFFFFFFFFFLL) - seconds * TicksPerSecond) return 2;
+    total += seconds * TicksPerSecond;
+    if (total > int64_t(0x7FFFFFFFFFFFFFFFLL) - fracTicks) return 2;
+    total += fracTicks;
+    if (neg) total = -total;
+    outTs = Il2CppTimeSpan(total);
+    return 1;
+}
+
+//------------------------------------------------------------------------------
+// 轮 98: TimeSpan.ParseExact -- the net48 "c" and "g" invariant formats.
+//
+// "c" (constant): the same grammar as il2cpp_timespan_parse (the documented
+//   subset: [sign] [d.]hh:mm:ss[.fffffff] | d). Delegates to the core above.
+// "g" (short):    [sign] d | hh:mm | hh:mm:ss[.fffffff] -- NO days-with-time
+//   prefix (probe-pinned: ParseExact("1.02:03:04","g") is FormatException while
+//   "c" accepts it).
+// Any other format -> FormatException (probe-pinned on net48: "F"/"G"/"d"/"h"
+// and the escaped custom forms all throw FormatException).
+//
+// Returns 1 on success, 0 on format mismatch, 2 on overflow (the same code the
+// Parse core returns, so the callers map them to Format/Overflow exactly like
+// il2cpp_timespan_parse does).
+//------------------------------------------------------------------------------
+int32_t TryParseTimespanExactCore(const char16_t* s, int32_t len,
+                                  const char16_t* fmt, int32_t fmtLen,
+                                  Il2CppTimeSpan& outTs)
+{
+    // A null/empty format cannot come from a net48 caller that compiles, but a
+    // defensive empty answer is the same FormatException as a mismatch.
+    if (fmt == nullptr || fmtLen == 0)
+    {
+        return 0;
+    }
+    // Exact single-character formats only: "c" or "g" (net48's TimeSpanFormat
+    // invariant set). Anything longer is a custom/standard specifier this
+    // runtime does not model -> FormatException.
+    if (fmtLen == 1 && fmt[0] == u'c')
+    {
+        return TryParseTimespanCore(s, len, outTs);
+    }
+    if (fmtLen == 1 && fmt[0] == u'g')
+    {
+        return TryParseTimespanGCore(s, len, outTs);
+    }
+    return 0;
+}
+
 } // namespace
 
 //------------------------------------------------------------------------------
@@ -1029,6 +1203,134 @@ bool il2cpp_timespan_try_parse(Il2CppString* input, Il2CppTimeSpan* value)
         *value = ts;
     }
     return true;
+}
+
+//------------------------------------------------------------------------------
+// 轮 98: TimeSpan.ParseExact / TryParseExact -- the net48 "c" / "g" invariant
+// formats (see TryParseTimespanExactCore). The provider is dropped (invariant
+// culture); 'styles' rides the subset's documented behavior (None / AssumeNegative
+// both leave an unsigned input positive -- probe-pinned). The format-array arm
+// tries each entry in order; a null/empty array or no match -> FormatException.
+//------------------------------------------------------------------------------
+Il2CppTimeSpan il2cpp_timespan_parse_exact(Il2CppObject* input, Il2CppObject* format)
+{
+    const Il2CppString* inStr = AsStringOrNull(input);
+    if (inStr == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("input");
+    }
+    const Il2CppString* fmtStr = AsStringOrNull(format);
+    if (fmtStr == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("format");
+    }
+    Il2CppTimeSpan ts;
+    switch (TryParseTimespanExactCore(inStr->chars, inStr->length, fmtStr->chars, fmtStr->length, ts))
+    {
+        case 1:
+            return ts;
+        case 2:
+            il2cpp_throw_overflow_exception(
+                "The TimeSpan was not parsed because the value of at least one of its numeric components is out of range.");
+            return ts;
+        default:
+            il2cpp_throw_format_exception("String was not recognized as a valid TimeSpan.");
+            return ts;
+    }
+}
+
+Il2CppTimeSpan il2cpp_timespan_parse_exact_multi(Il2CppObject* input, Il2CppArray* formats)
+{
+    const Il2CppString* inStr = AsStringOrNull(input);
+    if (inStr == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("input");
+    }
+    if (formats == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("formats");
+    }
+    const int32_t n = formats->length;
+    if (n == 0)
+    {
+        il2cpp_throw_format_exception("String was not recognized as a valid TimeSpan.");
+    }
+    Il2CppTimeSpan ts;
+    Il2CppString** entries = reinterpret_cast<Il2CppString**>(formats->data);
+    for (int32_t i = 0; i < n; ++i)
+    {
+        Il2CppString* f = entries[i];
+        if (f == nullptr)
+        {
+            continue; // a null/empty element is skipped (the datetime multi contract)
+        }
+        if (TryParseTimespanExactCore(inStr->chars, inStr->length, f->chars, f->length, ts) == 1)
+        {
+            return ts;
+        }
+    }
+    il2cpp_throw_format_exception("String was not recognized as a valid TimeSpan.");
+    return ts;
+}
+
+bool il2cpp_timespan_try_parse_exact(Il2CppObject* input, Il2CppObject* format,
+                                     Il2CppTimeSpan* value)
+{
+    const Il2CppString* inStr = AsStringOrNull(input);
+    const Il2CppString* fmtStr = AsStringOrNull(format);
+    if (inStr == nullptr || fmtStr == nullptr)
+    {
+        return false;
+    }
+    Il2CppTimeSpan ts;
+    if (TryParseTimespanExactCore(inStr->chars, inStr->length, fmtStr->chars, fmtStr->length, ts) != 1)
+    {
+        return false;
+    }
+    if (value != nullptr)
+    {
+        *value = ts;
+    }
+    return true;
+}
+
+bool il2cpp_timespan_try_parse_exact_multi(Il2CppObject* input, Il2CppArray* formats,
+                                           Il2CppTimeSpan* value)
+{
+    const Il2CppString* inStr = AsStringOrNull(input);
+    if (inStr == nullptr || formats == nullptr)
+    {
+        return false;
+    }
+    const int32_t n = formats->length;
+    Il2CppTimeSpan ts;
+    Il2CppString** entries = reinterpret_cast<Il2CppString**>(formats->data);
+    for (int32_t i = 0; i < n; ++i)
+    {
+        Il2CppString* f = entries[i];
+        if (f == nullptr)
+        {
+            continue;
+        }
+        if (TryParseTimespanExactCore(inStr->chars, inStr->length, f->chars, f->length, ts) == 1)
+        {
+            if (value != nullptr)
+            {
+                *value = ts;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+//------------------------------------------------------------------------------
+// 轮 98: TimeSpan.op_UnaryPlus -- net48 `operator +(TimeSpan ts) => ts` (the
+// identity; timespan.cs:789). The value rides the 8-byte ticks slot.
+//------------------------------------------------------------------------------
+Il2CppTimeSpan icall_timespan_unary_plus(Il2CppTimeSpan ts)
+{
+    return ts;
 }
 
 //------------------------------------------------------------------------------

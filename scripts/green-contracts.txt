@@ -323,3 +323,44 @@ probe-convdt  # GREEN anchor: Convert.ToDateTime family + IsDBNull
 # past Single.MaxValue. Parse(string)/TryParse(string,out) use the default
 # NumberStyles.Float|AllowThousands (231) over the current culture.
 probe-single  # GREEN anchor: Single predicates + Parse/TryParse
+# System.Char UTF-32 / culture-case / TryParse: ConvertFromUtf32 bounds
+# (AOORE), ConvertToUtf32 pair/string forms (lone high surrogate ->
+# ArgumentException, null -> ArgumentNullException), the char UnicodeCategory
+# (Control is classified BEFORE whitespace), IsNumber (Nd/Nl/No),
+# IsLetterOrDigit(string,int), ToLower/ToUpper(char,CultureInfo) and TryParse
+# (never throws; out slot zeroed).
+probe-charutf  # GREEN anchor: Char UTF-32/case/parse surface
+# System.Decimal narrow-integral explicit/implicit conversions: the
+# explicit casts (byte/sbyte/short/ushort/char) TRUNCATE toward zero then
+# range-check (OverflowException); the implicit narrow sources widen
+# through the same ctor icalls.
+probe-decnarrow  # GREEN anchor: Decimal narrow conversions
+
+# System.Decimal remainder surface: op_Increment/Decrement/UnaryPlus, named
+# ToByte/ToSByte/ToInt16/ToUInt16, Round(d,mode), static Equals, GetTypeCode,
+# GetBits, FromOACurrency/ToOACurrency and the double/single -> decimal casts
+# (net48 oracle byte-exact).
+probe-decrem  # GREEN anchor: Decimal remainder surface
+
+# System.TimeSpan remainder surface: Parse/TryParse (string,provider),
+# ParseExact/TryParseExact (single + multi + styles variants, c/g grammars),
+# op_UnaryPlus (net48 oracle byte-exact).
+probe-tsrem  # GREEN anchor: TimeSpan remainder surface
+
+# Narrow integer Parse/TryParse styles surface (8 owners), Double/Single
+# comparison operators, Convert.GetTypeCode(object) (net48 oracle byte-exact).
+probe-numparse  # GREEN anchor: narrow int parse + fp comparisons
+
+# System.Threading.Thread.Join(TimeSpan) -- running/zero/infinite/timeout/
+# unstarted/out-of-range shapes (net48 oracle byte-exact).
+probe-threadjoin  # GREEN anchor: Thread.Join(TimeSpan)
+
+# System.Type TypeAttributes / security predicate surface (17 shapes x 21
+# predicates, incl. nested visibility + Sequential/Explicit layout +
+# BeforeFieldInit + enum/delegate serializable) (net48 oracle byte-exact).
+probe-typeattrs  # GREEN anchor: Type.Attributes predicate surface
+
+# System.Console.OutputEncoding / InputEncoding -- the host console code
+# pages (GetConsoleOutputCP / GetConsoleCP) with the gb2312 round-trip
+# contract (net48 oracle byte-exact).
+probe-consoleenc  # GREEN anchor: Console encoding surface

@@ -341,6 +341,19 @@ unsigned console_output_code_page()
 #endif
 }
 
+// Active console input code page -- the net48 Console.InputEncoding default
+// (GetConsoleCP: the ANSI code page, 936 on a zh-CN host). Missing console
+// (cp 0) keeps UTF-8, mirroring console_output_code_page.
+unsigned console_input_code_page()
+{
+#ifdef _WIN32
+    const unsigned cp = static_cast<unsigned>(::GetConsoleCP());
+    return cp == 0 ? 65001u : cp;
+#else
+    return 65001u;
+#endif
+}
+
 // Write UTF-16 code units in the active console output encoding (net48
 // Console.OutputEncoding default: the console output code page, for both the
 // terminal and the redirected channel). CP 65001 keeps the exact legacy

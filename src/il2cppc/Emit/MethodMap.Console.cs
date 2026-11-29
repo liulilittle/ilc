@@ -78,6 +78,20 @@ public static partial class MethodRefResolver
             return I("il2cpp::runtime::icall_console_is_output_redirected", 0, true, false, false);
         if (name == "get_IsErrorRedirected")
             return I("il2cpp::runtime::icall_console_is_error_redirected", 0, true, false, false);
+        // Console.OutputEncoding / InputEncoding (轮 104): the net48 defaults are
+        // the ACTIVE console code pages (GetConsoleOutputCP / GetConsoleCP), so
+        // they are host-aware -- the same source console.cpp already uses for
+        // the write path. The runtime factory icall_encoding_get_encoding_cp
+        // builds the Encoding OBJECT for a code page, keeping the
+        // WebName/CodePage/GetBytes round-trip answerable (probe-consoleenc).
+        if (name == "get_OutputEncoding")
+            return I("il2cpp::runtime::icall_encoding_get_encoding_cp", 0, true, true, false,
+                new[] { "lit:0" }, returnTypeName: "System.Text.Encoding",
+                appendLiterals: new[] { "il2cpp::runtime::console_output_code_page()" });
+        if (name == "get_InputEncoding")
+            return I("il2cpp::runtime::icall_encoding_get_encoding_cp", 0, true, true, false,
+                new[] { "lit:0" }, returnTypeName: "System.Text.Encoding",
+                appendLiterals: new[] { "il2cpp::runtime::console_input_code_page()" });
         // ---- console device surface: LOUD, NOT wired ----
         // W11 P0-A: these 21 members used to emit `il2cpp::runtime::icall_console_*`
         // names that exist NOWHERE in src/runtime (console.cpp carries only the

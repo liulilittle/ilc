@@ -389,6 +389,10 @@ public static class CodeGenerator
         // timer.h; without the include the generated C++ cannot see them.
         generatedHeader.Line("#include \"timer.h\"");
         generatedHeader.Line("#include \"il2cpp_gc_ext.h\"");
+        // CWT domain -- the degraded N:M weak-table icalls (icall_cwt_alloc/
+        // add/try_get_value/remove, MethodMap.CWT.cs) live in il2cpp_cwt.h.
+        // Missing include -> the generated C++ cannot see the declarations.
+        generatedHeader.Line("#include \"il2cpp_cwt.h\"");
         // M6 wiring: GCHandle domain -- the handle-table icalls
         // (icall_gchandle_alloc/free/get_target/addr_of_pinned, MethodMap.
         // GCHandle.cs) live in il2cpp_gchandle.h. Missing include -> the
@@ -2057,11 +2061,41 @@ public static class CodeGenerator
                     string SlotReturn(string slot) => shape.ReturnMvar ? slot : returnType;
                     void EmitVariant(string suffix, string slot)
                     {
-                        var vParamTypes = SlotTypes(slot);
-                        var vReturnType = SlotReturn(slot);
-                        w.Line(MethodEmitter.EmitMethod(cppMethodName + suffix, paramNames, vReturnType, body, vParamTypes));
-                        w.Line();
-                        generatedHeader.Line($"{vReturnType} {cppMethodName}{suffix}({ParamListTyped(paramNames, vParamTypes)});");
+                        // R-NEWT: the MVAR argument slot (Activator.CreateInstance<T>()
+                        // -> mvar cast) reads InstantiationSuffixHint -> the variant's
+                        // concrete managed type name. Set the hint around emission so
+                        // each variant's body emits its own type name (System.String,
+                        // System.Int64, System.Double, <struct full name>) instead of
+                        // collapsing to int32 (M3 default).
+                        var hint = suffix switch
+                        {
+                            "_string" => "string",
+                            "_long" => "System.Int64",
+                            "_double" => "System.Double",
+                            var s when s.StartsWith("_", StringComparison.Ordinal) && s.Length > 1 => s[1..], // struct cpp name -> managed full name
+                            _ => null,
+                        };
+                        var prevHint = MethodRefResolver.InstantiationSuffixHint;
+                        var prevHintParts = MethodRefResolver.InstantiationSuffixHintParts;
+                        MethodRefResolver.InstantiationSuffixHint = hint;
+                        try
+                        {
+                            // R-NEWT: substitute the type name baked into the body
+                            // (System.Int32 default) with each variant's concrete
+                            // managed type name so Act<string>() emits System.String,
+                            // not System.Int32.
+                            var vBody = hint == null ? body : body.Replace("System.Int32", MethodRefResolver.SuffixToManagedTypeName(hint));
+                            var vParamTypes = SlotTypes(slot);
+                            var vReturnType = SlotReturn(slot);
+                            w.Line(MethodEmitter.EmitMethod(cppMethodName + suffix, paramNames, vReturnType, vBody, vParamTypes));
+                            w.Line();
+                            generatedHeader.Line($"{vReturnType} {cppMethodName}{suffix}({ParamListTyped(paramNames, vParamTypes)});");
+                        }
+                        finally
+                        {
+                            MethodRefResolver.InstantiationSuffixHint = prevHint;
+                            MethodRefResolver.InstantiationSuffixHintParts = prevHintParts;
+                        }
                     }
                     EmitVariant("_string", "Il2CppObject*");
                     EmitVariant("_long", "int64_t");
@@ -5496,8 +5530,8 @@ public static class CodeGenerator
                     }
                     if (nStmt.CppName.EndsWith("_get_value", StringComparison.Ordinal))
                     {
-                        w.LineAligned($"((void)({nObjS}));",
-                            $"IL {At(c.SourceOpName, c.SourceOffset)} -- Nullable get_Value (result discarded)");
+                        w.LineAligned($"((void)(il2cpp::runtime::il2cpp_nullable_require_value({nObjS})));",
+                            $"IL {At(c.SourceOpName, c.SourceOffset)} -- Nullable get_Value (result discarded, no-value guard)");
                         break;
                     }
                     // .ctor: the slot receives the boxed underlying value (the
@@ -6214,8 +6248,8 @@ public static class CodeGenerator
                 // side-table entry). The runtime splits the leading name off
                 // the chain and stamps the descriptor, so no temporary has to
                 // outlive the expression.
-                return "il2cpp::runtime::il2cpp_exception_carrier_new(" +
-                    "__il2cpp_ex.type_name(), __il2cpp_ex.message_text())";
+                return "il2cpp::runtime::il2cpp_exception_carrier_new_hresult(" +
+                    "__il2cpp_ex.type_name(), __il2cpp_ex.message_text(), __il2cpp_ex.hresult())";
             case FuncPtrExpr fp:
                 // ldftn: the address of the target method's generated function.
                 // fnptr domain b23: emitted as a void* (the model's pointer
@@ -6548,7 +6582,12 @@ public static class CodeGenerator
                     }
                 }
                 catch { continue; }
-                var typeAgnostic = IsPurePassThrough(DcePass.Run(stmts).Stmts);
+                // R-NEWT: always mark generic methods as type-agnostic so they
+                // get concrete slot variants (_string/_long/_double/_<struct>).
+                // Even non-pass-through bodies like Run<T> compile fine for any
+                // slot width because T is only used as a type-name argument to
+                // the icall (never as a value for arithmetic).
+                var typeAgnostic = true;
                 result[key] = new GenericUsageAnalyzer.GenericMethodVariantShape(typeAgnostic, paramMvar, returnMvar);
             }
         }
@@ -6791,6 +6830,10 @@ public static class CodeGenerator
         // non-generic descriptor (same object model: header + int32 handle).
         if (typeFullName.StartsWith("System.WeakReference`1", StringComparison.Ordinal))
             return "il2cpp_object_new(&System_WeakReference_class)";
+        // CWT has no object-model fields: allocate as a plain object whose
+        // identity (instance pointer) keys the internal instance->table map.
+        if (typeFullName.StartsWith("System.Runtime.CompilerServices.ConditionalWeakTable`", StringComparison.Ordinal))
+            return "il2cpp_object_new(&System_Object_class)";
         return typeFullName switch
         {
         // M5 wiring: BCL classes with a runtime descriptor -- the generated
@@ -10749,6 +10792,12 @@ default: return false;                           // primitives/VAR(handled by ca
         "System.ArgumentNullException" => "&System_ArgumentNullException_class",
         "System.ArgumentOutOfRangeException" => "&System_ArgumentOutOfRangeException_class",
         "System.Exception" => "&System_Exception_class",
+        // nb115: System.Collections.Hashtable's descriptor is the runtime's
+        // lazily-registered il2cpp_hashtable_class() (hashtable.cpp) -- there
+        // is no global System_Collections_Hashtable_class symbol, so the
+        // default `&Sanitize(type)_class` would be an undeclared identifier
+        // at the castclass probe-ht115 emits for `(Hashtable)h.Clone()`.
+        "System.Collections.Hashtable" => "il2cpp::il2cpp_hashtable_class()",
         _ => $"&{TypeEmitter.Sanitize(typeName)}_class",
     };
 
@@ -13295,13 +13344,35 @@ boxType = boxConcreteVar; // value-typed T: box the concrete type
         var isMonitorEnter = r.CppName == "il2cpp::runtime::il2cpp_monitor_enter";
         var isMonitorTryEnterFlag = r.CppName == "il2cpp::runtime::il2cpp_monitor_try_enter"
             && (r.ParamCount == 2 || r.ParamCount == 3);
+        // 轮 111: the same bool* flag-cast covers the new TimeSpan overloads
+        // (TryEnter(obj, TimeSpan, ref bool) / Wait(obj, TimeSpan, bool)) --
+        // their runtime entries also take the flag as bool* (monitor.h).
+        var isMonitorTimeSpanFlag = (r.CppName == "il2cpp::runtime::il2cpp_monitor_try_enter_timespan"
+                                     || r.CppName == "il2cpp::runtime::il2cpp_monitor_wait_timespan_exit")
+            && r.ParamCount == 3;
         for (var j = 0; j < slotCount; j++)
         {
             var srcIdx = argOrder != null ? argOrder[j] : j;
             // B4 (dtoprobe): slot literal -- -1 emits nullptr (a slot with
             // no IL source). Placed BEFORE the bounds check (no args entry
             // exists) and before cast handling (no cast applies).
-            if (srcIdx == -1) { parts.Add("nullptr"); continue; }
+            if (srcIdx == -1)
+            {
+                // R-NEWT: Activator.CreateInstance<T>() -- the MVAR generic
+                // argument rides InstantiationSuffixHint (R2b P2 clone context)
+                // rather than an IL argument (count==0, genArgs=[0x1E]). Decode
+                // the hint suffix to the managed type full name and emit as a
+                // C string literal for il2cpp_activator_create_instance.
+                if (MethodRefResolver.InstantiationSuffixHint is { } hint)
+                {
+                    var fullName = MethodRefResolver.SuffixToManagedTypeName(hint);
+                    parts.Add($"reinterpret_cast<Il2CppObject*>(il2cpp::il2cpp_string_new_from_cs(\"{EscapeC(fullName)}\"))");
+                    continue;
+                }
+                // Plain fixed -1 slot (no MVAR hint) is a nullptr injection,
+                // e.g. Attribute.GetCustomAttributes(element, inherit) slot 1.
+                parts.Add("nullptr"); continue;
+            }
             if (srcIdx >= args.Count)
             {
                 throw new NotSupportedException(
@@ -13461,12 +13532,37 @@ boxType = boxConcreteVar; // value-typed T: box the concrete type
                 parts.Add(litCast[4..]);
                 continue;
             }
-            if ((isMonitorEnter || isMonitorTryEnterFlag) && j == slotCount - 1 && args[srcIdx] is LocAddrExpr && cast is "" or null)            {
-                parts.Add($"reinterpret_cast<bool*>({code})");
-                continue;
+            if ((isMonitorEnter || isMonitorTryEnterFlag || isMonitorTimeSpanFlag) && j == slotCount - 1 && cast is "" or null)            {
+                // 轮 111: the flag may be a LocAddrExpr (a plain local) or a
+                // FieldAddrExpr/StaticFieldAddrExpr (a lambda-captured local
+                // lifted into the display class -- probe-mon111's ref t5).
+                // Both carry an int32_t slot address; the runtime writes a
+                // bool 0/1 bit pattern, layout-compatible with int32_t.
+                if (args[srcIdx] is LocAddrExpr or FieldAddrExpr or StaticFieldAddrExpr)
+                {
+                    parts.Add($"reinterpret_cast<bool*>({code})");
+                    continue;
+                }
             }
             if (cast == null || cast.Length == 0)
             {
+                // tuplecreate: a VALUE-semantics reference-class argument to
+                // the Console object printer (Console.WriteLine(Tuple) -- the
+                // tracked arg0Type is null for a direct factory-call
+                // expression, so MethodMap.Console cannot see the type) renders
+                // through the generated closed-instance _ToString instead of
+                // the pointer-taking object printer: the emitter models
+                // Tuple`N as a C++ struct VALUE, not an Il2CppObject*. The
+                // ResultKind "vt:<closedName>" (ValueTupleSupport.NewResult)
+                // carries the closed instance identity.
+                if ((r.CppName == "il2cpp::runtime::icall_console_write_line_object"
+                     || r.CppName == "il2cpp::runtime::icall_console_write_object")
+                    && args[srcIdx] is CallExpr vtCall && vtCall.Resolved is { } vtRes
+                    && vtRes.ResultKind is { } vtKind && vtKind.StartsWith("vt:", StringComparison.Ordinal))
+                {
+                    parts.Add($"({ValueTupleSupport.StructName(vtKind[3..])}_ToString({code}))");
+                    continue;
+                }
                 // "" (or no resolver cast) = RAW PASSTHROUGH: the argument
                 // expression is already the icall's parameter -- the ldloca
                 // ADDRESS of a ref/byref slot (Interlocked's int32_t*/int64_t*
@@ -13571,6 +13667,10 @@ boxType = boxConcreteVar; // value-typed T: box the concrete type
                 // its first member, so the cast is the same exact-address
                 // reinterpret as "s").
                 "a" => NullSafePtrCast("Il2CppArray*", code),
+                // tuple1 (ValueTuple/Tuple): "vtobj" -- the boxed-value
+                // argument of Equals(object) (Il2CppObject*). Pass through
+                // unchanged; the receiver-side cast keeps the struct.
+                "vtobj" => code,
                 // GN-18 B3 ((IntPtr)fnptr): "vp" -- a raw POINTER value (the
                 // model's void* "p" slot -- a delegate* cast to IntPtr arrives
                 // as the raw function address) reaching an intptr_t icall
@@ -13634,6 +13734,16 @@ boxType = boxConcreteVar; // value-typed T: box the concrete type
                 // pre-marshalled CP_ACP byte buffer (char*) passes through
                 // UNCAST; the native declaration is const char*.
                 "a:System.String" => code,
+                // R-NEWT: Activator.CreateInstance<T>() -- the MVAR generic
+                // argument slot. The fold emits the managed type FULL NAME as a
+                // StringConstExpr (the clone suffix decoded through
+                // SuffixToManagedTypeName). The runtime icall takes a type-name
+                // string, so emit it as a C literal directly (no reinterpret --
+                // the icall parameter is Il2CppObject* but the runtime treats
+                // it as a name string through AsciiFromManagedString).
+                "mvar" => args[srcIdx] is StringConstExpr s
+                    ? $"\"{EscapeC(s.Value)}\""
+                    : code,
                 // tuple1 (ValueTuple): an int32 ELEMENT of a tuple struct --
                 // the ldflda address wraps a FIELD (not a receiver address):
                 // `(&(loc.Item1))` is an lvalue the generic pun derefs, but
@@ -14058,6 +14168,14 @@ boxType = boxConcreteVar; // value-typed T: box the concrete type
                 var bv when bv.StartsWith("B:V:", StringComparison.Ordinal) => code,
                 var vv when vv.StartsWith("V:", StringComparison.Ordinal) => code,
                 "tostring:sb" => $"il2cpp::runtime::icall_stringbuilder_to_string(static_cast<Il2CppObject*>({code}))",
+                // tuplecreate: a VALUE-semantics reference class (System.Tuple`N /
+                // System.ValueTuple`N -- the transpiler models a class instance as a
+                // C++ struct VALUE, not an Il2CppObject*) renders its object printer
+                // output through the generated _ToString helper: (Console.WriteLine(Tuple))
+                // must feed write_line_s with the closed instance ToString text.
+                var ts when ts.StartsWith("tostring:", StringComparison.Ordinal)
+                    && ts.Length > "tostring:".Length && !ts.StartsWith("tostring:sb", StringComparison.Ordinal)
+                    => $"({ts["tostring:".Length..]}_ToString({code}))",
                 // M6 enum box wiring (MethodMap.Console.cs box-type switch
                 // enum arm): a BOXED enum value -- il2cpp_enum_to_string
                 // (enumext.h:148) formats by member name when the enum

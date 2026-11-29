@@ -46,6 +46,16 @@ public static partial class MethodRefResolver
             case "System.Convert":
                 switch (name)
                 {
+                    // numparse (轮 100): Convert.GetTypeCode(object) --
+                    // net48 returns the RUNTIME type's TypeCode, Object (1) for
+                    // null, and throws NullReferenceException only for a
+                    // null REFERENCE (the runtime icall answers that). The
+                    // boxed-value dispatch is icall_object_get_type_code.
+                    case "GetTypeCode":
+                        if (ps.Length == 1)
+                            return I("il2cpp::runtime::icall_object_get_type_code", 1, true, false, false,
+                                new[] { "" }, "i");
+                        return null;
                     case "ToInt32":
                         if (ps.Length == 1)
                             return ps[0] switch

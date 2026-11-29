@@ -189,6 +189,14 @@ public static partial class MethodRefResolver
     {
         switch (name)
         {
+            // numparse (轮 100): System.Enum.GetTypeCode() -- net48 answers
+            // TypeCode.Object (1) for the abstract base (an enum VALUE's own
+            // GetTypeCode is answered by its underlying primitive, not here).
+            case "GetTypeCode":
+                if (ps.Length == 0)
+                    return I("il2cpp::runtime::icall_type_code_of_kind", 0, true, false, false,
+                        new[] { "" }, "i", appendLiterals: new[] { "13" });
+                return null;
             // string GetName(Type, object): the result is the member name
             // (null when the value has no name -- the runtime contract).
             // ABI FIX (enumface, D-STREN-2, 2026-08-12): BOTH arguments are
@@ -421,6 +429,25 @@ public static partial class MethodRefResolver
                 // argument is a boxed enum. The result rides the int32 slot.
                 return I("il2cpp::runtime::il2cpp_enum_compare_to", 1, true, false, true,
                     new[] { "enumval", "" });
+            case "GetHashCode":
+                // 轮 119: System.Enum.GetHashCode -- the net48 underlying
+                // VALUE's hash (Int32-width enums hash to the value itself;
+                // Int64/UInt64-backed hash to low32 ^ high32). Roslyn boxes an
+                // enum value before the callvirt (ildasm-verified:
+                // `box H; callvirt Object::GetHashCode`), so the receiver
+                // reaching this arm is the BOX; the runtime's boxed-enum
+                // branch (valuesemantics.cpp icall_object_get_hash_code ->
+                // il2cpp_enum_boxed_get_hash_code, resolved by the box's
+                // klass name) is the exact semantics. The receiver passes
+                // through uncast (Il2CppObject*).
+                //
+                // The constrained VALUE-CARRIER shape (ldloca + constrained)
+                // is handled by StackFold's own enum fold
+                // (il2cpp_enum_get_hash_code, Ir/StackFold.cs) -- it requires
+                // the Object-owned callvirt, so this arm covers the
+                // System.Enum-owned / boxed shapes without interfering.
+                return I("il2cpp::runtime::icall_object_get_hash_code", 0, true, false, true,
+                    new[] { "" });
             // P6: Enum.InternalGetUnderlyingType (stub).
             case "InternalGetUnderlyingType": return I("il2cpp::runtime::icall_enum_internal_get_underlying_type", 1, true, true, false, new[] { "" });
             default:

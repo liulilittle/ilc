@@ -161,6 +161,15 @@ Il2CppString* il2cpp_encoding_get_chars(const uint8_t* src, int32_t byteLen,
 // emitter cannot inject a page constant).
 //------------------------------------------------------------------------------
 Il2CppArray* il2cpp_encoding_utf8_get_bytes(Il2CppString* text);
+// gb2312 / the host ANSI code page (936) fallback: the name table carries the
+// page but the conversion table does not, so GetBytes/GetString answer with
+// the length contract net48 pins (ASCII 1 byte, every other unit 2; the
+// decode pairs a GBK lead with its trail).
+Il2CppArray* il2cpp_encoding_ansi_get_bytes(Il2CppString* text);
+Il2CppString* il2cpp_encoding_ansi_get_string(Il2CppArray* bytes);
+int32_t il2cpp_encoding_ansi_count(const char16_t* src, int32_t srcLen);
+int32_t il2cpp_encoding_ansi_convert(const char16_t* src, int32_t srcLen,
+                                     char* dst, int32_t dstCapacity);
 Il2CppArray* il2cpp_encoding_unicode_get_bytes(Il2CppString* text);
 Il2CppArray* il2cpp_encoding_unicodebe_get_bytes(Il2CppString* text);
 Il2CppArray* il2cpp_encoding_ascii_get_bytes(Il2CppString* text);

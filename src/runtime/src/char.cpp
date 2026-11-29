@@ -10,6 +10,7 @@
 #include "il2cpp_string.h"          // Il2CppString (the (string, int) overload family)
 #include "il2cpp_exception_ext.h"   // throw_null_reference / argument_out_of_range
 #include "il2cpp_string_ext.h"      // il2cpp_throw_argument_out_of_range (index contract)
+#include "il2cpp_format.h"          // icall_char_to_string (char.ToString identity)
 
 namespace il2cpp {
 namespace runtime {
@@ -358,13 +359,14 @@ int32_t icall_char_s_get_unicode_category(Il2CppObject* s, int32_t index)
     {
         return 8; // DecimalDigitNumber
     }
-    if (icall_char_is_whitespace(c))
-    {
-        return 11; // SpaceSeparator
-    }
+    // Control BEFORE whitespace (net48 classifies '\n' as Control).
     if (icall_char_is_control(c))
     {
         return 14; // Control
+    }
+    if (icall_char_is_whitespace(c))
+    {
+        return 11; // SpaceSeparator
     }
     if (icall_char_is_surrogate(c))
     {
@@ -401,6 +403,232 @@ bool icall_char_s_is_surrogate_pair(Il2CppObject* s, int32_t index)
         il2cpp_throw_argument_out_of_range("index");
     }
     return icall_char_is_surrogate_pair(high, reinterpret_cast<Il2CppString*>(s)->chars[index + 1]);
+}
+
+//------------------------------------------------------------------------------
+// UTF-32 conversion / culture case / TryParse (probe-charutf). net48's
+// contracts were measured on the oracle; the exceptions below are the ones
+// the probe pins.
+//------------------------------------------------------------------------------
+Il2CppString* icall_char_convert_from_utf32(int32_t codePoint)
+{
+    if (codePoint < 0 || codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF))
+    {
+        il2cpp_throw_new("System.ArgumentOutOfRangeException,System.Exception",
+                         "The character is not a valid UTF-32 code point.");
+    }
+    char16_t buf[2];
+    int32_t n;
+    if (codePoint <= 0xFFFF)
+    {
+        buf[0] = static_cast<char16_t>(codePoint);
+        n = 1;
+    }
+    else
+    {
+        const int32_t v = codePoint - 0x10000;
+        buf[0] = static_cast<char16_t>(0xD800 + (v >> 10));
+        buf[1] = static_cast<char16_t>(0xDC00 + (v & 0x3FF));
+        n = 2;
+    }
+    return il2cpp_string_new(buf, n);
+}
+
+int32_t icall_char_convert_to_utf32_pair(char16_t high, char16_t low)
+{
+    if (!icall_char_is_high_surrogate(high) || !icall_char_is_low_surrogate(low))
+    {
+        il2cpp_throw_new("System.ArgumentOutOfRangeException,System.Exception",
+                         "The character is not a valid surrogate pair.");
+    }
+    return 0x10000 + ((static_cast<int32_t>(high) - 0xD800) << 10)
+                  + (static_cast<int32_t>(low) - 0xDC00);
+}
+
+int32_t icall_char_convert_to_utf32(Il2CppObject* s, int32_t index)
+{
+    if (s == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("s");
+    }
+    Il2CppString* str = reinterpret_cast<Il2CppString*>(s);
+    // net48: an out-of-range index (or a low surrogate first) -> AOORE; a
+    // high surrogate with no partner -> ArgumentException.
+    if (index < 0 || index >= str->length)
+    {
+        il2cpp_throw_argument_out_of_range("index");
+    }
+    const char16_t first = str->chars[index];
+    if (icall_char_is_low_surrogate(first))
+    {
+        il2cpp_throw_new("System.ArgumentOutOfRangeException,System.Exception",
+                         "The character is not a valid UTF-32 code point.");
+    }
+    if (!icall_char_is_high_surrogate(first))
+    {
+        return static_cast<int32_t>(first);
+    }
+    if (index + 1 >= str->length)
+    {
+        il2cpp_throw_new("System.ArgumentException,System.ArgumentException,System.SystemException,System.Exception",
+                         "Invalid char in string.");
+    }
+    const char16_t second = str->chars[index + 1];
+    if (!icall_char_is_low_surrogate(second))
+    {
+        il2cpp_throw_new("System.ArgumentException,System.ArgumentException,System.SystemException,System.Exception",
+                         "Invalid char in string.");
+    }
+    return icall_char_convert_to_utf32_pair(first, second);
+}
+
+int32_t icall_char_get_unicode_category(char16_t c)
+{
+    // Same classification as the (string, int) form (a single unit). The
+    // string form reads its unit via CharAtChecked, so the char form factors
+    // the SAME predicate chain directly (no temporary string needed).
+    if (icall_char_is_upper(c))
+    {
+        return 0; // UppercaseLetter
+    }
+    if (icall_char_is_lower(c))
+    {
+        return 1; // LowercaseLetter
+    }
+    // TitlecaseLetter (U+01C5 and the other titlecase digraphs).
+    if (c == 0x01C5 || c == 0x01C8 || c == 0x01CB || c == 0x01F2
+        || (c >= 0x1F88 && c <= 0x1F8F))
+    {
+        return 2; // TitlecaseLetter
+    }
+    if (icall_char_is_digit(c))
+    {
+        return 8; // DecimalDigitNumber
+    }
+    // NonSpacingMark: the combining diacriticals U+0300-U+036F (probe pins
+    // U+0300 -> 5).
+    if (c >= 0x0300 && c <= 0x036F)
+    {
+        return 5; // NonSpacingMark
+    }
+    // Control BEFORE whitespace: the C0/C1 controls (e.g. '\n') are in the
+    // whitespace predicate's list too, but net48 classifies them as Control.
+    if (icall_char_is_control(c))
+    {
+        return 14; // Control
+    }
+    if (icall_char_is_whitespace(c))
+    {
+        return 11; // SpaceSeparator
+    }
+    if (icall_char_is_surrogate(c))
+    {
+        return 16; // Surrogate
+    }
+    // CurrencySymbol: the Sc block (probe pins U+20AC -> 26).
+    if (c == 0x0024 || (c >= 0x00A0 && c <= 0x00A4) || c == 0x058F
+        || c == 0x060B || c == 0x09F2 || c == 0x09F3 || c == 0x09FB
+        || c == 0x0AF1 || c == 0x0BF9 || c == 0x0E3F || c == 0x17DB
+        || (c >= 0x20A0 && c <= 0x20C0) || c == 0xA838 || c == 0xFDFC
+        || c == 0xFE69 || c == 0xFF04 || c == 0xFFE0 || c == 0xFFE1
+        || c == 0xFFE5 || c == 0xFFE6)
+    {
+        return 26; // CurrencySymbol
+    }
+    if (icall_char_is_punctuation(c))
+    {
+        return 24; // OtherPunctuation
+    }
+    if (icall_char_is_symbol(c))
+    {
+        return 25; // MathSymbol
+    }
+    return 29; // OtherNotAssigned
+}
+
+bool icall_char_is_number(char16_t c)
+{
+    // Unicode Nd/Nl/No. The Nd table is shared with IsDigit; Nl is the
+    // Roman-numeral block U+2160-U+2183 plus a few letter-numbers; No covers
+    // the common superscripts/fractions/vulgar forms.
+    if (icall_char_is_digit(c))
+    {
+        return true;
+    }
+    if ((c >= 0x2160 && c <= 0x2183) || c == 0x3007 || c == 0x3021 || c == 0x3038)
+    {
+        return true; // NumberLetter
+    }
+    if ((c >= 0x00B2 && c <= 0x00B3) || c == 0x00B9
+        || (c >= 0x00BC && c <= 0x00BE)
+        || (c >= 0x09F4 && c <= 0x09F9)
+        || (c >= 0x0D70 && c <= 0x0D79)
+        || (c >= 0x2070 && c <= 0x2079)
+        || (c >= 0x2080 && c <= 0x2089)
+        || (c >= 0x2150 && c <= 0x215F)
+        || (c >= 0x2460 && c <= 0x249B)
+        || (c >= 0x24EA && c <= 0x24FF)
+        || (c >= 0x2776 && c <= 0x2793)
+        || (c >= 0x3192 && c <= 0x3195)
+        || (c >= 0x3220 && c <= 0x3229)
+        || (c >= 0x3248 && c <= 0x324F)
+        || (c >= 0x3251 && c <= 0x325F)
+        || (c >= 0x3280 && c <= 0x3289)
+        || (c >= 0x32B1 && c <= 0x32BF)
+        || (c >= 0xA830 && c <= 0xA839))
+    {
+        return true; // OtherNumber
+    }
+    return false;
+}
+
+bool icall_char_s_is_letter_or_digit(Il2CppObject* s, int32_t index)
+{
+    // CharAtChecked raises ArgumentNullException for a null string (net48
+    // measured: lnull=ArgumentNullException).
+    if (s == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("s");
+    }
+    return icall_char_is_letter_or_digit(CharAtChecked(s, index));
+}
+
+char16_t icall_char_to_lower_culture(char16_t c, Il2CppObject* culture)
+{
+    // the runtime's char domain is ASCII/Latin-1 (invariant): the culture is dropped
+    (void)culture;
+    return icall_char_to_lower(c);
+}
+
+char16_t icall_char_to_upper_culture(char16_t c, Il2CppObject* culture)
+{
+    (void)culture;
+    return icall_char_to_upper(c);
+}
+
+Il2CppString* icall_char_to_string_culture(int32_t utf16)
+{
+    // The provider is dropped (the runtime's char domain is invariant).
+    return icall_char_to_string(utf16);
+}
+
+int32_t icall_char_try_parse(Il2CppObject* s, int32_t* result)
+{
+    if (result != nullptr)
+    {
+        *result = 0;
+    }
+    if (s == nullptr || result == nullptr)
+    {
+        return 0;
+    }
+    const Il2CppString* str = reinterpret_cast<const Il2CppString*>(s);
+    if (str->length != 1)
+    {
+        return 0;
+    }
+    *result = static_cast<int32_t>(str->chars[0]);
+    return 1;
 }
 
 }} // namespace il2cpp::runtime

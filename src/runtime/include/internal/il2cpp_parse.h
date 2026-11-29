@@ -105,5 +105,78 @@ int32_t icall_try_parse_byte(Il2CppObject* s, int32_t* result);
 // ArgumentException (see the header; the radix is checked before the text).
 int32_t icall_try_parse_int32_base(Il2CppObject* s, int32_t fromBase, int32_t* result);
 
+//-----------------------------------------------------------------------------
+// Narrow-integer NumberStyles-aware parse (numparse, 轮 100).
+//
+// net48 contract (measured; .opencode/tmp/oracle_num):
+//   Parse(string, NumberStyles, IFormatProvider):
+//       null -> ArgumentNullException; malformed -> FormatException;
+//       out of range -> OverflowException; undefined bits -> ArgumentException.
+//   Parse(string, IFormatProvider): the default styles are NumberStyles.Integer.
+//   HexNumber accepts NO sign and reads the raw magnitude into the narrow
+//       two's-complement cell (byte "FF" == 255, short "FFFF" == -1).
+//   TryParse shapes never throw for bad TEXT (failure -> 0, out zeroed).
+//-----------------------------------------------------------------------------
+
+// int32.Parse(string, NumberStyles, IFormatProvider).
+int32_t icall_string_parse_int32_styles(Il2CppObject* s, int32_t styles);
+
+// int32.Parse(string, IFormatProvider) -- the net48 default styles.
+int32_t icall_string_parse_int32_provider(Il2CppObject* s);
+
+// int64.Parse(string, NumberStyles, IFormatProvider).
+int64_t icall_string_parse_int64_styles(Il2CppObject* s, int32_t styles);
+
+// int64.Parse(string, IFormatProvider) -- the net48 default styles.
+int64_t icall_string_parse_int64_provider(Il2CppObject* s);
+
+// uint64.Parse(string, NumberStyles, IFormatProvider) / (string,
+// IFormatProvider): the unsigned range check is [0, UINT64_MAX]; a NEGATIVE
+// text throws OverflowException (net48 measured).
+uint64_t icall_string_parse_uint64_styles(Il2CppObject* s, int32_t styles);
+uint64_t icall_string_parse_uint64_provider(Il2CppObject* s);
+
+// int32.TryParse(string, NumberStyles, IFormatProvider, out int32): no-throw.
+int32_t icall_try_parse_int32_styles(Il2CppObject* s, int32_t styles, int32_t* result);
+
+// int64.TryParse(string, NumberStyles, IFormatProvider, out int64): no-throw.
+int32_t icall_try_parse_int64_styles(Il2CppObject* s, int32_t styles, int64_t* result);
+
+// The six narrow primitives (sbyte, byte, int16, uint16, uint32, uint64) share
+// one table-driven parse: kind selects the range, isTry selects the contract.
+// The value crosses the ABI as int64_t.
+int64_t icall_narrow_parse_styles(Il2CppObject* s, int32_t styles, int32_t kind, int32_t isTry);
+
+// The narrow TryParse(string, out T) / (string, IFormatProvider, out T) shapes
+// use the default NumberStyles.Integer grammar.
+int32_t icall_narrow_try_parse_default(Il2CppObject* s, int64_t* result, int32_t kind);
+
+// Same, with the NATIVE 32-bit out slot (every narrow kind except UInt64).
+int32_t icall_narrow_try_parse_default_i4(Il2CppObject* s, int32_t* result, int32_t kind);
+int32_t icall_narrow_try_parse_styles_i4(Il2CppObject* s, int32_t styles, int32_t* result, int32_t kind);
+
+// The narrow TryParse(string, NumberStyles, IFormatProvider, out T) shapes.
+int32_t icall_narrow_try_parse_styles(Il2CppObject* s, int32_t styles, int64_t* result, int32_t kind);
+
+// GetTypeCode constants (net48 mscorlib/system/typecode.cs). kind:
+// 0 SByte, 1 Byte, 2 Int16, 3 UInt16, 4 Int32, 5 UInt32, 6 Int64, 7 UInt64,
+// 8 Single, 9 Double, 10 Boolean, 11 Char, 12 String, else Object.
+int32_t icall_type_code_of_kind(int32_t kind);
+
+// Double/Single ordering operators (numparse, 轮 100). The float variants
+// read the 32-bit pattern out of the double carrier (float-in-double model).
+bool il2cpp_double_op_equality(double a, double b);
+bool il2cpp_double_op_inequality(double a, double b);
+bool il2cpp_double_op_less_than(double a, double b);
+bool il2cpp_double_op_greater_than(double a, double b);
+bool il2cpp_double_op_less_than_or_equal(double a, double b);
+bool il2cpp_double_op_greater_than_or_equal(double a, double b);
+bool il2cpp_single_op_equality(double a, double b);
+bool il2cpp_single_op_inequality(double a, double b);
+bool il2cpp_single_op_less_than(double a, double b);
+bool il2cpp_single_op_greater_than(double a, double b);
+bool il2cpp_single_op_less_than_or_equal(double a, double b);
+bool il2cpp_single_op_greater_than_or_equal(double a, double b);
+
 }} // namespace il2cpp::runtime
 

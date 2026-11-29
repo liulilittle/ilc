@@ -9881,6 +9881,18 @@ if (name.EndsWith("list_then_by_chain_ref", StringComparison.Ordinal)) return "l
             // decimal-domain T3: net48 TypeCode.Decimal == 15 (mirrors the
             // typecheck.cpp/typeext.cpp table entries -- keep all three in sync).
             "System.Decimal" => 15,
+            // numparse (轮 100): the full net48 primitive table, so a folded
+            // `typeof(T).GetTypeCode()` is the constant the probe pins.
+            "System.SByte" => 5,
+            "System.Byte" => 6,
+            "System.Int16" => 7,
+            "System.UInt16" => 8,
+            "System.UInt32" => 10,
+            "System.Int64" => 11,
+            "System.UInt64" => 12,
+            "System.Single" => 13,
+            "System.DateTime" => 16,
+            "System.DBNull" => 17,
             _ => ForecastTypeCodeOfEnum(fullName, types),
         };
 

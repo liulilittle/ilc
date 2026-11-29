@@ -358,7 +358,7 @@ public static partial class MethodRefResolver
                                                 : klLongReceiver
                                                     ? I("il2cpp::runtime::icall_dict_gen_get_kl_l", 1, true, false, true, new[] { "", "l" },
                                                         appendLiterals: new[] { "18", "16" })
-                                                    : Loud();
+: Loud();
             case "TryGetValue":
                 // bool TryGetValue(TKey, out TValue) -- the BYREF (0x10)
                 // consumes its element (VAR 0x13), so ps is [13,13] like Add;
@@ -517,6 +517,52 @@ public static partial class MethodRefResolver
                     : siReceiver
                         ? I("il2cpp::runtime::icall_dict_si_clear", 0, false, false, true, new[] { "" })
                         : Loud();
+            // 轮 132: the remaining Dictionary<string,int> public surface.
+            //   ContainsValue(v)  -- VALUE equality scan over the live slots
+            //                        (inline int32 compare). The argument rides
+            //                        the unboxed int32 carrier ("i").
+            //   get_Comparer      -- the table's IEqualityComparer<string>
+            //                        (EqualityComparer<string>.Default for a
+            //                        default-constructed table; tracked under the
+            //                        default-comparer pseudo-type so its
+            //                        Equals/GetHashCode resolve).
+            //   GetObjectData / OnDeserialization -- no-ops with a documented
+            //                        deviation (no serialization stack).
+            case "ContainsValue":
+                if (count != 1) return Loud();
+                if (siReceiver)
+                    return I("il2cpp::runtime::icall_dict_si_contains_value", 1, true, false, true, new[] { "", "i" });
+                // The bare generic DEFINITION name carries no instantiation:
+                // no per-table value-equality slot in the runtime -- LOUD per
+                // the FileStream.GetAccessControl precedent.
+                return Loud();
+            case "get_Comparer":
+                if (count != 0) return Loud();
+                return siReceiver
+                    ? I("il2cpp::runtime::icall_dict_si_get_comparer", 0, true, true, true, new[] { "" },
+                        returnTypeName: "System.Collections.Generic.EqualityComparer`1_string")
+                    // Generic definition Dictionary<TKey,TValue>.get_Comparer():
+                    // no per-table comparer slot in the runtime (documented
+                    // deviation -- custom-comparer tables report the default
+                    // singleton). LOUD per the FileStream.GetAccessControl
+                    // precedent.
+                    : Loud();
+            case "GetObjectData":
+                if (count != 2) return Loud();
+                if (siReceiver)
+                    return I("il2cpp::runtime::icall_dict_si_get_object_data", 2, false, false, true,
+                        new[] { "", "", "" });
+                // No serialization stack in the runtime -- LOUD per the
+                // FileStream.GetAccessControl precedent.
+                return Loud();
+            case "OnDeserialization":
+                if (count != 1) return Loud();
+                if (siReceiver)
+                    return I("il2cpp::runtime::icall_dict_si_on_deserialization", 1, false, false, true,
+                        new[] { "", "" });
+                // No serialization stack in the runtime -- LOUD per the
+                // FileStream.GetAccessControl precedent.
+                return Loud();
             case "get_Keys":
                 // Keys: a fresh string[] SNAPSHOT array in insertion order
                 // (the gen ordered table). ReturnTypeName tracks the array so
@@ -610,7 +656,7 @@ public static partial class MethodRefResolver
     // every icall takes the managed enumerator / pair object.
     //--------------------------------------------------------------------------
     private static ResolvedMethod? TryMapDictEnumeration(string owner, string name, byte[] ps, int count, byte[]? genArgs,
-        string? receiverType, bool receiverIsAddress, string? arg0Type, string? arg1Type)
+        string? receiverType, bool receiverIsAddress, string? arg0Type, string? arg1Type, string? instName = null)
     {
         switch (owner)
         {
@@ -658,8 +704,37 @@ public static partial class MethodRefResolver
                         return null;
                 }
             case "System.Collections.Generic.KeyValuePair`2":
+            case "System.Collections.Generic.KeyValuePair`2_int_string":
+            case "System.Collections.Generic.KeyValuePair`2_string_int":
                 switch (name)
                 {
+                    case ".ctor":
+                        // Struct ctor (K,V) -- emitter does per-field stores
+                        // (CodeGenerator vctor_ arm), resolver returns {T}_ctor.
+                        // owner may be the bare "KeyValuePair`2" (MemberRef parent
+                        // of newobj, unclosed via GenericDefinitionName) while
+                        // receiverType/instName carry the closed instantiation once
+                        // tracked. Close the owner from instName/receiverType.
+                        var kvpOwner = instName ?? owner;
+                        if (receiverType is { } rt)
+                        {
+                            if (rt.EndsWith("KeyValuePair`2_int_string", StringComparison.Ordinal)
+                                || rt.EndsWith("KeyValuePair`2_string_int", StringComparison.Ordinal)
+                                || rt.EndsWith("KeyValuePair`2_int_int", StringComparison.Ordinal)
+                                || rt.EndsWith("KeyValuePair`2_string_string", StringComparison.Ordinal))
+                                kvpOwner = rt;
+                        }
+                        if (count == 2)
+                        return new ResolvedMethod(
+                            SanitizeKvpName(kvpOwner) + "_ctor",
+                            2, false, false, false, new bool[] { true, true }, false,
+                            ParamTypeNames: new[] { "tupctor", "tupctor" });
+                        return null;
+                    case "ToString":
+                        // Count == 0, ReturnsRef=false, resultKind "i" (string)
+                        if (count == 0)
+                            return kvpToString(receiverType);
+                        return null;
                     case "get_Key":
                         // Phase-1 dictgen: the int_string KVP holder carries
                         // the key inline (int32 return, not a reference).
@@ -763,6 +838,11 @@ public static partial class MethodRefResolver
             case "System.Collections.Generic.Dictionary`2+KeyCollection":
                 switch (name)
                 {
+                    case ".ctor":
+                        // .ctor(IDictionary<string,int>): CLASS param -> dictsi wrapper ctor
+                        return count == 1
+                            ? I("il2cpp::runtime::icall_dict_si_keycollection_ctor", 1, false, false, true, new[] { "", "" })
+                            : null;
                     case "GetEnumerator":
                         return count == 0
                             ? I("il2cpp::il2cpp_dict_si_keycollection_get_enumerator", 0, true, true, true, new[] { "" },
@@ -772,12 +852,21 @@ public static partial class MethodRefResolver
                         return count == 0
                             ? I("il2cpp::il2cpp_dict_si_collection_get_count", 0, true, false, true, new[] { "" })
                             : null;
+                    case "CopyTo":
+                        // CopyTo(Array, int): SZARRAY(System.Object) + int32
+                        return count == 2
+                            ? I("il2cpp::runtime::icall_dict_si_copy_to_array", 2, false, false, true, new[] { "", "", "i" })
+                            : null;
                     default:
                         return null;
                 }
             case "System.Collections.Generic.Dictionary`2+ValueCollection":
                 switch (name)
                 {
+                    case ".ctor":
+                        return count == 1
+                            ? I("il2cpp::runtime::icall_dict_si_valuecollection_ctor", 1, false, false, true, new[] { "", "" })
+                            : null;
                     case "GetEnumerator":
                         // G4: the string->string expansion's get_Values returns
                         // the string[] snapshot (the same verdict as Keys), so
@@ -802,12 +891,46 @@ public static partial class MethodRefResolver
                         return count == 0
                             ? I("il2cpp::il2cpp_dict_si_collection_get_count", 0, true, false, true, new[] { "" })
                             : null;
+                    case "CopyTo":
+                        return count == 2
+                            ? I("il2cpp::runtime::icall_dict_si_copy_to_array", 2, false, false, true, new[] { "", "", "i" })
+                            : null;
                     default:
                         return null;
                 }
             default:
                 return null;
         }
+    }
+
+    //--------------------------------------------------------------------------
+    // KeyValuePair`2 helpers -- shared by TryMapDictEnumeration.
+    //--------------------------------------------------------------------------
+    static string SanitizeKvpName(string fullName)
+    {
+        // KeyValuePair`2_int_string -> System_Collections_Generic_KeyValuePair`2_int_string
+        // matches the Emit vctor_ arm's TypeEmitterSanitize shape + "_ctor".
+        return string.Join("_", fullName.Split('.', '+', '`', '<', '>', ',', '[', ']', '='));
+    }
+
+    static ResolvedMethod? kvpToString(string? receiverType)
+    {
+        var cppPrefix = receiverType switch
+        {
+            var r when r?.EndsWith("KeyValuePair`2_int_string", StringComparison.Ordinal) == true
+                => "il2cpp::il2cpp_kvp_gen_int_string_to_string",
+            var r when r?.EndsWith("KeyValuePair`2_string_int", StringComparison.Ordinal) == true
+            || r == "System.Collections.Generic.KeyValuePair`2"  // dictsi holder: string->int
+                => "il2cpp::il2cpp_kvp_si_to_string",
+            var r when r?.EndsWith("KeyValuePair`2_int_int", StringComparison.Ordinal) == true
+                => "il2cpp::il2cpp_kvp_int_int_to_string",
+            var r when r?.EndsWith("KeyValuePair`2_string_string", StringComparison.Ordinal) == true
+                => "il2cpp::il2cpp_kvp_ss_to_string",
+            _ => null
+        };
+        if (cppPrefix == null) return null;
+        return new ResolvedMethod(cppPrefix, 0, false, false, false, new bool[] { true }, false,
+            ResultKind: "i", ReturnTypeName: "System.String");
     }
 
     //--------------------------------------------------------------------------
@@ -873,6 +996,44 @@ public static partial class MethodRefResolver
             }
         }
 
+        if (owner == "System.Collections.Generic.IReadOnlyDictionary`2" && receiverType == dictReceiver)
+        {
+            // IReadOnlyDictionary`2<string,int> is the read-only view over the
+            // same dictsi wrapper: get_Item/ContainsKey/TryGetValue read, and
+            // get_Keys/get_Values return the snapshot arrays.
+            switch (name)
+            {
+                case "get_Item":
+                    return count == 1
+                        ? I("il2cpp::runtime::icall_dict_si_get", 1, true, false, true, new[] { "", "" })
+                        : null;
+                case "ContainsKey":
+                    return count == 1
+                        ? I("il2cpp::runtime::icall_dict_si_contains_key", 1, true, false, true, new[] { "", "" })
+                        : null;
+                case "TryGetValue":
+                    return count == 2
+                        ? I("il2cpp::runtime::icall_dict_si_try_get_value", 2, true, false, true, new[] { "", "", "" })
+                        : null;
+                case "get_Keys":
+                    return count == 0
+                        ? I("il2cpp::runtime::icall_dict_si_get_keys", 0, true, true, true, new[] { "" },
+                            returnTypeName: "System.String[]")
+                        : null;
+                case "get_Count":
+                    return count == 0
+                        ? I("il2cpp::runtime::icall_dict_si_get_count", 0, true, false, true, new[] { "" })
+                        : null;
+                case "get_Values":
+                    return count == 0
+                        ? I("il2cpp::runtime::icall_dict_si_get_values", 0, true, true, true, new[] { "" },
+                            returnTypeName: "System.Int32[]")
+                        : null;
+                default:
+                    return null;
+            }
+        }
+
         if (owner == "System.Collections.Generic.ICollection`1")
         {
             if (receiverType == "System.String[]")
@@ -896,11 +1057,43 @@ public static partial class MethodRefResolver
             }
             if (receiverType == dictReceiver)
             {
-                // ICollection<KeyValuePair<K,V>>.Count over the dict wrapper.
+                // ICollection<KeyValuePair<K,V>> over the dict wrapper.
                 if (name == "get_Count" && count == 0)
                     return I("il2cpp::runtime::icall_dict_si_get_count", 0, true, false, true, new[] { "" });
+                // Add(KeyValuePair) takes ONE param (the boxed pair); the
+                // dictsi arm unpacks it internally.
+                if (name == "Add" && count == 1)
+                    return I("il2cpp::runtime::icall_dict_si_add", 1, false, false, true, new[] { "", "" });
+                if (name == "Clear" && count == 0)
+                    return I("il2cpp::runtime::icall_dict_si_clear", 0, false, false, true, new[] { "" });
+                if (name == "Remove" && count == 1)
+                    return I("il2cpp::runtime::icall_dict_si_remove", 1, true, false, true, new[] { "", "" });
+                if (name == "Contains" && count == 1)
+                    return I("il2cpp::runtime::icall_dict_si_contains_value", 1, true, false, true, new[] { "", "" });
+                if (name == "CopyTo" && count == 2)
+                    return I("il2cpp::runtime::icall_dict_si_copy_to", 2, false, false, true, new[] { "", "", "i" });
+                if (name == "get_IsReadOnly" && count == 0)
+                    return I("il2cpp::runtime::icall_dict_si_get_is_read_only", 0, true, false, true, new[] { "" });
                 return null;
             }
+        }
+
+        if (owner == "System.Collections.ICollection" && receiverType == dictReceiver)
+        {
+            // System.Collections.ICollection (non-generic) over the dictsi
+            // wrapper: CopyTo / get_Count / get_IsSynchronized / get_SyncRoot.
+            // SyncRoot returns the wrapper itself; IsSynchronized returns false
+            // (net48's Dictionary is not thread-safe by default).
+            if (name == "get_Count" && count == 0)
+                return I("il2cpp::runtime::icall_dict_si_get_count", 0, true, false, true, new[] { "" });
+            if (name == "CopyTo" && count == 2)
+                return I("il2cpp::runtime::icall_dict_si_copy_to_array", 2, false, false, true, new[] { "", "", "i" });
+            if (name == "get_IsSynchronized" && count == 0)
+                return I("il2cpp::runtime::icall_dict_si_get_is_read_only", 0, true, false, true, new[] { "" });
+            if (name == "get_SyncRoot" && count == 0)
+                return I("il2cpp::runtime::icall_dict_si_get_sync_root", 0, true, false, true, new[] { "" },
+                    returnTypeName: "System.Object");
+            return null;
         }
         return null;
     }

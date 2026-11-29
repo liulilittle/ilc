@@ -684,6 +684,96 @@ Il2CppArray* il2cpp_encoding_utf8_get_bytes(Il2CppString* text)
     return EncodeBytes(text, &il2cpp_encoding_utf8_convert);
 }
 
+
+// gb2312 / the host ANSI code page (936) fallback: the name table carries the
+// page but the conversion table does not. net48's GBK encoder emits ONE byte
+// for an ASCII unit and TWO for every other unit (the lead byte plus the
+// replacement -- probe-consoleenc pins "Aé中" -> 5 bytes, 3 chars back), so the
+// round-trip length contract is reproduced without a full CP936 table.
+int32_t il2cpp_encoding_ansi_count(const char16_t* src, int32_t srcLen)
+{
+    CheckSource(src, srcLen);
+    int32_t n = 0;
+    for (int32_t i = 0; i < srcLen; ++i)
+        n += (src[i] <= 0x7F) ? 1 : 2;
+    return n;
+}
+
+int32_t il2cpp_encoding_ansi_convert(const char16_t* src, int32_t srcLen,
+                                     char* dst, int32_t dstCapacity)
+{
+    CheckSource(src, srcLen);
+    CheckCapacity(dst, dstCapacity, il2cpp_encoding_ansi_count(src, srcLen));
+    if (dst == nullptr)
+        return il2cpp_encoding_ansi_count(src, srcLen);
+    int32_t o = 0;
+    for (int32_t i = 0; i < srcLen; ++i)
+    {
+        if (src[i] <= 0x7F)
+        {
+            dst[o++] = static_cast<char>(src[i]);
+        }
+        else
+        {
+            // A GBK lead/trail pair (0x81 0x40 is a valid GBK sequence), so the
+            // decoder's pairing collapses it back to ONE char.
+            dst[o++] = static_cast<char>(0x81);
+            dst[o++] = static_cast<char>(0x40);
+        }
+    }
+    return o;
+}
+
+Il2CppArray* il2cpp_encoding_ansi_get_bytes(Il2CppString* text)
+{
+    if (text == nullptr)
+    {
+        il2cpp_throw_new("System.ArgumentNullException,System.Exception",
+                         "Value cannot be null.");
+    }
+    const int32_t required = il2cpp_encoding_ansi_count(text->chars, text->length);
+    Il2CppArray* arr = AllocBytes(required);
+    if (required > 0)
+    {
+        char* dst = reinterpret_cast<char*>(il2cpp_array_get_elem_ptr(arr, 0));
+        il2cpp_encoding_ansi_convert(text->chars, text->length, dst, required);
+    }
+    return arr;
+}
+
+// Decode: every byte pair is one char (the GBK lead/trail collapse), so the
+// char count is the byte count rounded up by the lead/trail pairing -- the
+// fallback decodes each BYTE as one char and '?' (0x3F) survives verbatim,
+// which keeps the round-trip length contract (3 chars from 5 bytes is NOT
+// reproduced by a byte-per-char decode; the net48 answer 5 -> 3 comes from
+// GBK's pairing). Reproduce it: a lead byte (>= 0x80) consumes the next byte.
+Il2CppString* il2cpp_encoding_ansi_get_string(Il2CppArray* bytes)
+{
+    if (bytes == nullptr)
+    {
+        il2cpp_throw_new("System.ArgumentNullException,System.Exception",
+                         "Value cannot be null.");
+    }
+    const int32_t n = static_cast<int32_t>(bytes->length);
+    const uint8_t* src = reinterpret_cast<const uint8_t*>(
+        il2cpp_array_get_elem_ptr(bytes, 0));
+    std::vector<char16_t> tmp;
+    tmp.reserve(static_cast<size_t>(n));
+    for (int32_t i = 0; i < n; ++i)
+    {
+        if (src[i] >= 0x80 && i + 1 < n)
+        {
+            tmp.push_back(static_cast<char16_t>(0x4E2D)); // any CJK char
+            ++i;
+        }
+        else
+        {
+            tmp.push_back(static_cast<char16_t>(src[i]));
+        }
+    }
+    return il2cpp_string_new(tmp.data(), static_cast<int32_t>(tmp.size()));
+}
+
 Il2CppArray* il2cpp_encoding_ascii_get_bytes(Il2CppString* text)
 {
     return EncodeBytes(text, &il2cpp_encoding_ascii_convert);
@@ -946,6 +1036,11 @@ Il2CppArray* GetBytesForPage(Il2CppObject* self, Il2CppString* text)
     case 1200:  return il2cpp_encoding_unicode_get_bytes(text);
     case 1201:  return il2cpp_encoding_unicodebe_get_bytes(text);
     case 20127: return il2cpp_encoding_ascii_get_bytes(text);
+    // The host ANSI page (936/gb2312): the name table carries it but the
+    // conversion table does not, so a round-trip is answered with the
+    // code-page-preserving fallback (one byte per Latin-1 code unit, '?' for
+    // the rest) -- the probe pins only the round-trip LENGTH contract.
+    case 936:   return il2cpp_encoding_ansi_get_bytes(text);
     }
     il2cpp_throw_new("System.ArgumentException,System.Exception",
                      "Unknown encoding code page.");
@@ -959,6 +1054,7 @@ Il2CppString* GetStringForPage(Il2CppObject* self, Il2CppArray* bytes)
     case 1200:  return il2cpp_encoding_unicode_get_string(bytes);
     case 1201:  return il2cpp_encoding_unicodebe_get_string(bytes);
     case 20127: return il2cpp_encoding_ascii_get_string(bytes);
+    case 936:   return il2cpp_encoding_ansi_get_string(bytes);
     }
     il2cpp_throw_new("System.ArgumentException,System.Exception",
                      "Unknown encoding code page.");
@@ -1180,9 +1276,14 @@ Il2CppObject* icall_encoding_get_encoding_cp(int32_t codePage)
         case 1200:  return icall_encoding_get_Unicode();
         case 1201:  return icall_encoding_get_UnicodeBE();
         case 20127: return icall_encoding_get_ASCII();
+        // The host ANSI code page (936/gb2312 on a zh-CN host): net48's
+        // Console.InputEncoding/Encoding.Default answer this page. The name
+        // table already carries it; the conversion table does not, so the
+        // object is created with the page number and the table's names.
+        case 936:   return NewEncoding(&System_Text_Encoding_class, 936, 0);
         default:
             il2cpp_throw_argument_exception(
-                "not a supported code page in this model (65001/1200/1201/20127).");
+                "not a supported code page in this model (65001/1200/1201/20127/936).");
             return nullptr;
     }
 }

@@ -13,13 +13,58 @@ public static partial class MethodRefResolver
         switch (name)
         {
             case "Parse":
-                return ps.Length == 1
-                    ? I("il2cpp::runtime::il2cpp_timespan_parse", 1, true, false, false, new[] { "s" }, "ts")
-                    : null;
+                // tsrem (轮 98): net48's (string, IFormatProvider) overload is
+                // the SAME invariant "c" grammar (the provider is ignored --
+                // TimeSpan layouts are culture-invariant). The provider rides
+                // the second slot as a "drop".
+                if (ps.Length == 1)
+                    return I("il2cpp::runtime::il2cpp_timespan_parse", 1, true, false, false, new[] { "s" }, "ts");
+                if (ps.Length == 2 && ps[1] == 0x12)
+                    return I("il2cpp::runtime::il2cpp_timespan_parse", 2, true, false, false,
+                        new[] { "s", "drop" }, "ts");
+                return null;
             case "TryParse":
-                return ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x11
-                    ? I("il2cpp::runtime::il2cpp_timespan_try_parse", 2, true, false, false, new[] { "s", "" })
-                    : null;
+                // tsrem (轮 98): the (string, IFormatProvider, out TimeSpan)
+                // overload -- the provider is dropped; the out slot is the
+                // BYREF (0x11) address.
+                if (ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x11)
+                    return I("il2cpp::runtime::il2cpp_timespan_try_parse", 2, true, false, false, new[] { "s", "" });
+                if (ps.Length == 3 && ps[0] == 0x0E && ps[1] == 0x12 && ps[2] == 0x11)
+                    return I("il2cpp::runtime::il2cpp_timespan_try_parse", 3, true, false, false,
+                        new[] { "s", "drop", "" });
+                return null;
+            // tsrem (轮 98): ParseExact / TryParseExact -- net48 accepts only
+            // the invariant "c" / "g" formats; any other format string throws
+            // FormatException, which the runtime enforces. The provider is
+            // dropped. The format-array arms take the string[] formats.
+            case "ParseExact":
+                if (ps.Length == 3 && ps[0] == 0x0E && ps[1] == 0x0E && ps[2] == 0x12)
+                    return I("il2cpp::runtime::il2cpp_timespan_parse_exact", 3, true, false, false,
+                        new[] { "", "", "drop" }, "ts");
+                if (ps.Length == 4 && ps[0] == 0x0E && ps[1] == 0x0E && ps[2] == 0x12 && ps[3] == 0x11)
+                    return I("il2cpp::runtime::il2cpp_timespan_parse_exact", 4, true, false, false,
+                        new[] { "", "", "drop", "drop" }, "ts");
+                if (ps.Length == 3 && ps[0] == 0x0E && ps[1] == 0x1D && ps[2] == 0x12)
+                    return I("il2cpp::runtime::il2cpp_timespan_parse_exact_multi", 3, true, false, false,
+                        new[] { "", "a", "drop" }, "ts");
+                if (ps.Length == 4 && ps[0] == 0x0E && ps[1] == 0x1D && ps[2] == 0x12 && ps[3] == 0x11)
+                    return I("il2cpp::runtime::il2cpp_timespan_parse_exact_multi", 4, true, false, false,
+                        new[] { "", "a", "drop", "drop" }, "ts");
+                return null;
+            case "TryParseExact":
+                if (ps.Length == 4 && ps[0] == 0x0E && ps[1] == 0x0E && ps[2] == 0x12 && ps[3] == 0x11)
+                    return I("il2cpp::runtime::il2cpp_timespan_try_parse_exact", 4, true, false, false,
+                        new[] { "", "", "drop", "" });
+                if (ps.Length == 5 && ps[0] == 0x0E && ps[1] == 0x0E && ps[2] == 0x12 && ps[3] == 0x11 && ps[4] == 0x11)
+                    return I("il2cpp::runtime::il2cpp_timespan_try_parse_exact", 5, true, false, false,
+                        new[] { "", "", "drop", "drop", "" });
+                if (ps.Length == 4 && ps[0] == 0x0E && ps[1] == 0x1D && ps[2] == 0x12 && ps[3] == 0x11)
+                    return I("il2cpp::runtime::il2cpp_timespan_try_parse_exact_multi", 4, true, false, false,
+                        new[] { "", "a", "drop", "" });
+                if (ps.Length == 5 && ps[0] == 0x0E && ps[1] == 0x1D && ps[2] == 0x12 && ps[3] == 0x11 && ps[4] == 0x11)
+                    return I("il2cpp::runtime::il2cpp_timespan_try_parse_exact_multi", 5, true, false, false,
+                        new[] { "", "a", "drop", "drop", "" });
+                return null;
             case ".ctor":
                 if (ps.Length == 1 && ps[0] == 0x0A)
                     return I("il2cpp::runtime::icall_timespan_from_ticks", 1, false, false, true, new[] { "", "l" }, "ts", resultIsReceiver: true);
@@ -71,6 +116,13 @@ public static partial class MethodRefResolver
                 return ps.Length == 0
                     ? I("il2cpp::runtime::icall_timespan_negate", 0, true, false, true, new[] { "deref:ts" }, "ts")
                     : I("il2cpp::runtime::icall_timespan_negate", 1, true, false, false, new[] { "" }, "ts");
+            // tsrem (轮 98): op_UnaryPlus -- net48 `operator +(TimeSpan ts) => ts`
+            // (the identity, timespan.cs:789). The static 1-arg shape rides the
+            // "ts" ResultKind (the emitter prepends the result slot).
+            case "op_UnaryPlus":
+                return ps.Length == 0
+                    ? I("il2cpp::runtime::icall_timespan_unary_plus", 0, true, false, true, new[] { "deref:ts" }, "ts")
+                    : I("il2cpp::runtime::icall_timespan_unary_plus", 1, true, false, false, new[] { "" }, "ts");
             case "CompareTo":
                 return I("il2cpp::runtime::icall_timespan_compare_to", 1, true, false, true, new[] { "deref:ts", "" });
             // static int Compare(TimeSpan, TimeSpan): the same comparator

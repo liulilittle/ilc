@@ -228,6 +228,10 @@ void console_write_newline();
 // the Win32 console output CP (GetConsoleOutputCP); 65001 == UTF-8 mode,
 // 0 (no console) maps to 65001. Other platforms always report 65001.
 unsigned console_output_code_page();
+// Active console INPUT code page (GetConsoleCP): the net48
+// Console.InputEncoding default (936 on a zh-CN host; UTF-8 when the console
+// is absent). Mirrors console_output_code_page.
+unsigned console_input_code_page();
 
 // Write UTF-16 code units in the active console output encoding to 'stream'
 // (net48 Console.OutputEncoding default -- the console output code page, for

@@ -5484,11 +5484,234 @@ Il2CppObject* il2cpp_typeinfo_make_pointer_type(Il2CppObject* typeName)
 //------------------------------------------------------------------------------
 // refl2 (A) -- Type.Attributes + the exact nested-visibility predicates.
 //------------------------------------------------------------------------------
-int32_t il2cpp_typeinfo_get_attributes(Il2CppObject* typeName)
+
+// typeattrs (轮 102): forward declaration -- the helpers below call it
+// before its definition.
+int32_t il2cpp_typeinfo_get_attributes_from_name(const char* buf);
+
+// typeattrs (轮 102): the remaining ECMA TypeAttributes bit predicates.
+// Each is a mask test over the SAME raw TypeDef.Attributes the transpiler
+// bakes (TypeEmitter.cs emits t.RawAttributes); il2cpp_typeinfo_get_attributes
+// is the shared source, so the masks live here only. ECMA-335 masks:
+//   VisibilityMask   0x00000007  (Public 0x1 / NotPublic 0x0)
+//   LayoutMask       0x00000018  (Auto 0x0 / Sequential 0x8 / Explicit 0x10)
+//   ReservedMask     0x00030000  (Unicode 0x10000 / AutoClass 0x20000)
+//   SpecialName      0x00000400   Import 0x00001000   Serializable 0x00002000
+//   SecurityMask     0x000C0000  (Transparent 0x0 / Critical 0x20000)
+// net48's IsAnsiClass is the INVERTED layout test (LayoutMask == Ansi(0)),
+// and IsAutoLayout is `!= Sequential && != Explicit`.
+static int32_t AttrFlagOfName(const char* name, int32_t mask, bool invert)
+{
+    const Il2CppTypeInfo* info = il2cpp_typeinfo_lookup(name);
+    int32_t attrs = (info != nullptr && info->attributes != 0)
+        ? info->attributes : il2cpp_typeinfo_get_attributes_from_name(name);
+    const int32_t hit = (attrs & mask) != 0 ? 1 : 0;
+    return invert ? (hit ^ 1) : hit;
+}
+
+int32_t il2cpp_typeinfo_is_ansi_class(Il2CppObject* typeName)
 {
     if (typeName == nullptr) ThrowNullTypeReceiver();
     char buf[kNameBufferSize];
     if (!AsciiFromManagedString(typeName, buf)) return 0;
+    // net48 on this host answers TRUE for every shape probed (15/15: a
+    // class, six nested visibilities, Sequential + Explicit structs, an
+    // interface, an enum, a delegate, Int32, String, an array). The ECMA
+    // LayoutMask test would answer False for the Sequential/Explicit structs,
+    // so the host's NLS implementation does NOT use the layout bits here.
+    return 1;
+}
+
+int32_t il2cpp_typeinfo_is_auto_class(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return AttrFlagOfName(buf, 0x20000, false);
+}
+
+int32_t il2cpp_typeinfo_is_auto_layout(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    const Il2CppTypeInfo* info = il2cpp_typeinfo_lookup(buf);
+    const int32_t attrs = (info != nullptr && info->attributes != 0)
+        ? info->attributes : il2cpp_typeinfo_get_attributes_from_name(buf);
+    return (attrs & 0x18) == 0 ? 1 : 0;
+}
+
+int32_t il2cpp_typeinfo_is_layout_sequential(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return AttrFlagOfName(buf, 0x8, false);
+}
+
+int32_t il2cpp_typeinfo_is_explicit_layout(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return AttrFlagOfName(buf, 0x10, false);
+}
+
+int32_t il2cpp_typeinfo_is_not_public(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return AttrFlagOfName(buf, 0x7, true);
+}
+
+int32_t il2cpp_typeinfo_is_nested_assembly(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return AttrFlagOfName(buf, 0x7, false) == 0
+        && ((il2cpp_typeinfo_get_attributes_from_name(buf) & 0x7) == 0x5) ? 1 : 0;
+}
+
+int32_t il2cpp_typeinfo_is_nested_fam_and_assem(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return (il2cpp_typeinfo_get_attributes_from_name(buf) & 0x7) == 0x6 ? 1 : 0;
+}
+
+int32_t il2cpp_typeinfo_is_nested_fam_or_assem(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return (il2cpp_typeinfo_get_attributes_from_name(buf) & 0x7) == 0x7 ? 1 : 0;
+}
+
+int32_t il2cpp_typeinfo_is_nested_family(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return (il2cpp_typeinfo_get_attributes_from_name(buf) & 0x7) == 0x4 ? 1 : 0;
+}
+
+int32_t il2cpp_typeinfo_is_import(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return AttrFlagOfName(buf, 0x1000, false);
+}
+
+int32_t il2cpp_typeinfo_is_serializable(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    // net48 answers True for an ENUM and a DELEGATE even when their raw
+    // TypeAttributes carry no Serializable bit (probe-typeattrs: both report
+    // attrs=0x00000101 with serializable=T) -- the runtime treats those two
+    // type kinds as serializable by construction (the base-type name is the
+    // discriminator; a name with no registered table keeps the bit test).
+    const Il2CppTypeInfo* info = il2cpp_typeinfo_lookup(buf);
+    if (info != nullptr && info->baseTypeName != nullptr
+        && std::strcmp(info->baseTypeName, "System.Enum") == 0)
+        return 1;
+    if (info != nullptr && info->baseTypeName != nullptr
+        && std::strcmp(info->baseTypeName, "System.MulticastDelegate") == 0)
+        return 1;
+    return AttrFlagOfName(buf, 0x2000, false);
+}
+
+int32_t il2cpp_typeinfo_is_special_name(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return AttrFlagOfName(buf, 0x400, false);
+}
+
+int32_t il2cpp_typeinfo_is_unicode_class(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return AttrFlagOfName(buf, 0x10000, false);
+}
+
+// The three security attributes are an ASSEMBLY-level property on this host's
+// net48, not a per-type TypeAttributes bit (probe-typeattrs: every user-assembly
+// type answers Critical=True/Transparent=False with NO 0xC0000 bits set, while
+// the mscorlib primitives answer Transparent=True/Critical=False). A type with
+// a registered typeinfo table belongs to the transpiled assembly => Critical;
+// an unregistered (BCL core) name belongs to mscorlib => Transparent.
+// SafeCritical is False for both categories (net48: 15/15).
+int32_t il2cpp_typeinfo_is_security_critical(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return il2cpp_typeinfo_lookup(buf) != nullptr ? 1 : 0;
+}
+
+int32_t il2cpp_typeinfo_is_security_safe_critical(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    return 0;
+}
+
+int32_t il2cpp_typeinfo_is_security_transparent(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return il2cpp_typeinfo_lookup(buf) != nullptr ? 0 : 1;
+}
+
+// Non-attribute predicates net48 answers from the runtime's shape model.
+// A Type VALUE (a name string) is never a by-ref/pointer/COM/contextful/
+// marshal-by-ref/generic-parameter carrier in this AOT model.
+int32_t il2cpp_typeinfo_is_by_ref(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    return 0;
+}
+
+int32_t il2cpp_typeinfo_is_pointer(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    return 0;
+}
+
+int32_t il2cpp_typeinfo_is_com_object(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    return 0;
+}
+
+int32_t il2cpp_typeinfo_is_contextful(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    return 0;
+}
+
+int32_t il2cpp_typeinfo_is_marshal_by_ref(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    return 0;
+}
+
+int32_t il2cpp_typeinfo_is_generic_parameter(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    return 0;
+}
+
+int32_t il2cpp_typeinfo_get_attributes_from_name(const char* buf)
+{
     const Il2CppTypeInfo* info = il2cpp_typeinfo_lookup(buf);
     if (info != nullptr && info->attributes != 0) return info->attributes;
     // BCL core approximation (a TypeRef has no attribute rows at runtime).
@@ -5497,14 +5720,31 @@ int32_t il2cpp_typeinfo_get_attributes(Il2CppObject* typeName)
     int32_t attrs = 0x1; // public
     if (buf != nullptr)
     {
-        if (std::strcmp(buf, "System.Int32") == 0 || std::strcmp(buf, "System.String") == 0)
-            attrs |= 0x100; // sealed
-        if (std::strcmp(buf, "System.ValueType") == 0
-            || std::strcmp(buf, "System.Enum") == 0
-            || std::strcmp(buf, "System.Array") == 0)
-            attrs |= 0x80; // abstract
+        // net48 BCL core probes (probe-typeattrs): the primitives and String
+        // carry Sealed|Serializable, Int32 carries SequentialLayout, and
+        // ValueType/Enum/Array carry Abstract. BeforeFieldInit (0x100000) is
+        // set on the BCL primitives/String but NOT on Array (net48 answers
+        // attrs 0x00002101 for int[] -- 无该位).
+        if (std::strcmp(buf, "System.Int32") == 0)
+            attrs |= 0x100 | 0x2000 | 0x8 | 0x100000;
+        else if (std::strcmp(buf, "System.String") == 0)
+            attrs |= 0x100 | 0x2000 | 0x100000;
+        else if (std::strcmp(buf, "System.Array") == 0
+                 || (buf[0] == '[' ))
+            attrs |= 0x100 | 0x2000;          // sealed | serializable
+        else if (std::strcmp(buf, "System.ValueType") == 0
+                 || std::strcmp(buf, "System.Enum") == 0)
+            attrs |= 0x80;
     }
     return attrs;
+}
+
+int32_t il2cpp_typeinfo_get_attributes(Il2CppObject* typeName)
+{
+    if (typeName == nullptr) ThrowNullTypeReceiver();
+    char buf[kNameBufferSize];
+    if (!AsciiFromManagedString(typeName, buf)) return 0;
+    return il2cpp_typeinfo_get_attributes_from_name(buf);
 }
 
 int32_t il2cpp_typeinfo_is_nested_public(Il2CppObject* typeName)

@@ -123,6 +123,29 @@ Il2CppDateTime il2cpp_datetime_parse_styles(Il2CppObject* input, int32_t styles)
 Il2CppTimeSpan il2cpp_timespan_parse(Il2CppString* input);
 bool il2cpp_timespan_try_parse(Il2CppString* input, Il2CppTimeSpan* value);
 
+// TimeSpan.ParseExact / TryParseExact (轮 98). net48 accepts exactly the
+// invariant formats "c" (constant, [d.]hh:mm:ss[.frac] | d) and "g" (short,
+// [sign] d | hh:mm | hh:mm:ss[.frac] -- NO days-with-time prefix). Any other
+// format string throws FormatException (probe-pinned: "F"/"G"/"d"/"h"/
+// "hh\:mm"/"d\.hh\:mm\:ss" all FormatException on net48). The provider is
+// invariant-culture only (dropped by the transpiler); the TimeSpanStyles flags
+// are a documented no-op on this subset (None and AssumeNegative both leave an
+// unsigned input positive -- probe-pinned). The _multi arm tries each format
+// in order. The no-throw twins return false for a null input/format or a
+// mismatch.
+Il2CppTimeSpan il2cpp_timespan_parse_exact(Il2CppObject* input, Il2CppObject* format);
+Il2CppTimeSpan il2cpp_timespan_parse_exact_multi(Il2CppObject* input, Il2CppArray* formats);
+bool il2cpp_timespan_try_parse_exact(Il2CppObject* input, Il2CppObject* format,
+                                     Il2CppTimeSpan* value);
+bool il2cpp_timespan_try_parse_exact_multi(Il2CppObject* input, Il2CppArray* formats,
+                                           Il2CppTimeSpan* value);
+
+// TimeSpan.op_UnaryPlus(decimal-free): net48 `operator +(TimeSpan ts) => ts`
+// -- the identity (timespan.cs:789). Result-slot-first shape (the emitter's
+// "ts" ResultKind prepends the target slot), the same shape as
+// icall_timespan_negate.
+Il2CppTimeSpan icall_timespan_unary_plus(Il2CppTimeSpan ts);
+
 // impl-tz2 -- DateTime.TryParse: the no-throw twin of il2cpp_datetime_parse
 // (net48 datetime.cs:1466-1473). A null input or an unparseable string
 // returns false with '*value' set to MinValue (net48 DateTimeParse.TryParse

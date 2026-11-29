@@ -64,6 +64,12 @@ public static partial class MethodRefResolver
             // GetNumericValue(s, i) -> double (ResultKind "d").
             if (name == "GetNumericValue")
                 return I("il2cpp::runtime::icall_char_s_get_numeric_value", 2, true, false, false, new[] { "", "i" }, "d");
+            // IsLetterOrDigit(s, i): the (string, int) form (probe-charutf).
+            if (name == "IsLetterOrDigit")
+                return I("il2cpp::runtime::icall_char_s_is_letter_or_digit", 2, true, false, false, new[] { "", "i" });
+            // ConvertToUtf32(string, i): the pair starting at the index.
+            if (name == "ConvertToUtf32")
+                return I("il2cpp::runtime::icall_char_convert_to_utf32", 2, true, false, false, new[] { "", "i" });
             return null;
         }
         // char.ToString(char): the STATIC one-arg overload (the instance
@@ -77,6 +83,39 @@ public static partial class MethodRefResolver
         // 0x03; the result is true iff the first is high and the second low.
         if (ps.Length == 2 && ps[0] == 0x03 && ps[1] == 0x03 && name == "IsSurrogatePair")
             return I("il2cpp::runtime::icall_char_is_surrogate_pair", 2, true, false, false, new[] { "c", "c" });
+        // probe-charutf: the multi-argument shapes that the single-unit guard
+        // below would otherwise reject.
+        if (name == "ConvertFromUtf32" && ps.Length == 1 && ps[0] == 0x08)
+            return I("il2cpp::runtime::icall_char_convert_from_utf32", 1, true, true, false,
+                new[] { "i" }, returnTypeName: "System.String");
+        if (name == "ConvertToUtf32" && ps.Length == 2 && ps[0] == 0x03 && ps[1] == 0x03)
+            return I("il2cpp::runtime::icall_char_convert_to_utf32_pair", 2, true, false, false,
+                new[] { "c", "c" });
+        if (name == "TryParse" && ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x03)
+            return I("il2cpp::runtime::icall_char_try_parse", 2, true, false, false,
+                new[] { "", "addr:i" });
+        // char.ToString(IFormatProvider): identity (the provider is dropped).
+        // pc=2 with casts {"deref:u2","drop"}: slot 0 is the char receiver --
+        // its ldloca ADDRESS is the value-type `this` slot, and "deref:u2"
+        // reads the native 2-byte cell; slot 1 (the provider) is discarded, so
+        // the icall receives exactly one argument.
+        if (name == "ToString" && ps.Length == 1 && ps[0] == 0x12)
+            return I("il2cpp::runtime::icall_char_to_string_culture", 2, true, true, false,
+                new[] { "deref:u2", "drop" }, returnTypeName: "System.String");
+        // ToLower/ToUpper(char, CultureInfo): the culture is dropped (the
+        // runtime's char domain is invariant). The two-argument form maps to
+        // the culture icall with the provider supplied by ArgOrder; the
+        // one-argument overloads keep their own icalls (charops regression).
+        // The receiver is the CHAR argument (slot 0), not the culture.
+        if (count == 2 && ps[0] == 0x03 && ps[1] == 0x12
+            && (name == "ToLower" || name == "ToUpper"
+                || name == "ToLowerInvariant" || name == "ToUpperInvariant"))
+            return I("il2cpp::runtime::icall_char_to_" + (name.StartsWith("ToLower", StringComparison.Ordinal) ? "lower" : "upper") + "_culture",
+                2, true, false, false, new[] { "c", "" }, argOrder: new[] { 0, -1 });
+        if (name == "ToLower" || name == "ToLowerInvariant")
+            return I("il2cpp::runtime::icall_char_to_lower", 1, true, false, false, new[] { "c" });
+        if (name == "ToUpper" || name == "ToUpperInvariant")
+            return I("il2cpp::runtime::icall_char_to_upper", 1, true, false, false, new[] { "c" });
         if (ps.Length != 1)
             return null;
         if (ps[0] != 0x03)
@@ -98,10 +137,16 @@ public static partial class MethodRefResolver
             case "IsSeparator": return I("il2cpp::runtime::icall_char_is_separator", 1, true, false, false, new[] { "c" });
             case "IsSymbol": return I("il2cpp::runtime::icall_char_is_symbol", 1, true, false, false, new[] { "c" });
             case "GetNumericValue": return I("il2cpp::runtime::icall_char_get_numeric_value", 1, true, false, false, new[] { "c" }, "d");
-            case "ToUpper":
-            case "ToUpperInvariant": return I("il2cpp::runtime::icall_char_to_upper", 1, true, false, false, new[] { "c" });
-            case "ToLower":
-            case "ToLowerInvariant": return I("il2cpp::runtime::icall_char_to_lower", 1, true, false, false, new[] { "c" });
+            // The char-overload classification (same chain as the string form).
+            case "GetUnicodeCategory":
+                if (count == 1 && ps[0] == 0x03)
+                    return I("il2cpp::runtime::icall_char_get_unicode_category", 1, true, false, false,
+                        new[] { "c" });
+                return null;
+            case "IsNumber":
+                if (count == 1 && ps[0] == 0x03)
+                    return I("il2cpp::runtime::icall_char_is_number", 1, true, false, false, new[] { "c" });
+                return null;
             default: return null;
         }
     }

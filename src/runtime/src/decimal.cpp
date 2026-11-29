@@ -40,6 +40,7 @@
 #include "decimal_format.h" // icall_decimal_parse (ctor_double digit-string path)
 #include "il2cpp_string.h"  // il2cpp_string_new_from_utf8
 #include "il2cpp_exception_ext.h"
+#include "il2cpp_array.h"   // decimalrem: icall_decimal_get_bits (int32[4])
 
 #include <cmath>
 #include <cstdint>
@@ -2229,6 +2230,25 @@ void icall_decimal_copy(Il2CppDecimal* result, const Il2CppDecimal* a)
     result->lo64 = a->lo64;
 }
 
+// decimalrem (轮 96): op_Increment / op_Decrement -- net48 `operator ++/--
+// (decimal d)` is Add(d, 1) / Subtract(d, 1) (netcore Decimal.cs:963/966,
+// probe-verified on the net48 oracle: 1.5m -> 2.5/0.5, 0m -> 1/-1,
+// decimal.MaxValue -> OverflowException). The literal 1 rides a decimal slot
+// built from the int32 ctor contract (scale 0, mantissa 1).
+void icall_decimal_increment(Il2CppDecimal* result, const Il2CppDecimal* d)
+{
+    Il2CppDecimal one;
+    icall_decimal_ctor_int32(&one, 1);
+    icall_decimal_add(result, d, &one);
+}
+
+void icall_decimal_decrement(Il2CppDecimal* result, const Il2CppDecimal* d)
+{
+    Il2CppDecimal one;
+    icall_decimal_ctor_int32(&one, 1);
+    icall_decimal_sub(result, d, &one);
+}
+
 // LOUD P0-19: System.Math's decimal overloads (Abs/Max/Min/Sign). Abs is the
 // net48 Decimal.Abs (sign flag cleared, scale/mantissa untouched). Max/Min
 // follow net48's `val1 < val2 ? val2 : val1` / `val1 < val2 ? val1 : val2`
@@ -2415,6 +2435,69 @@ uint64_t icall_decimal_to_uint64(const Il2CppDecimal* d)
     return ToUInt64Core(v);
 }
 
+// probe-decnarrow: the narrow TRUNCATING conversions. net48 Decimal.ToByte/
+// ToSByte/ToInt16/ToUInt16 and op_Explicit(decimal)->char truncate toward
+// zero first, then range-check the narrow target (OverflowException). The
+// signed forms range-check the truncated int64; the unsigned forms use
+// ToUInt64Core (a negative value throws there). Results ride the int32 slot.
+int32_t icall_decimal_to_byte(const Il2CppDecimal* d)
+{
+    DecCalc v;
+    Load(v, d);
+    const uint64_t r = ToUInt64Core(v);
+    if (r > 255)
+    {
+        il2cpp_throw_overflow_exception("Value was either too large or too small for a Byte.");
+    }
+    return static_cast<int32_t>(static_cast<uint8_t>(r));
+}
+
+int32_t icall_decimal_to_sbyte(const Il2CppDecimal* d)
+{
+    DecCalc v;
+    Load(v, d);
+    const int64_t r = ToInt64Core(v);
+    if (r < -128 || r > 127)
+    {
+        il2cpp_throw_overflow_exception("Value was either too large or too small for a SByte.");
+    }
+    return static_cast<int32_t>(static_cast<int8_t>(r));
+}
+
+int32_t icall_decimal_to_int16(const Il2CppDecimal* d)
+{
+    DecCalc v;
+    Load(v, d);
+    const int64_t r = ToInt64Core(v);
+    if (r < -32768 || r > 32767)
+    {
+        il2cpp_throw_overflow_exception("Value was either too large or too small for an Int16.");
+    }
+    return static_cast<int32_t>(static_cast<int16_t>(r));
+}
+
+int32_t icall_decimal_to_uint16(const Il2CppDecimal* d)
+{
+    DecCalc v;
+    Load(v, d);
+    const uint64_t r = ToUInt64Core(v);
+    if (r > 65535)
+    {
+        il2cpp_throw_overflow_exception("Value was either too large or too small for a UInt16.");
+    }
+    return static_cast<int32_t>(static_cast<uint16_t>(r));
+}
+
+// decimalrem (轮 96): the named public entry points Decimal.ToByte/ToSByte/
+// ToInt16/ToUInt16 share the op_Explicit truncating contract (probe-decnarrow
+// pins both spellings against the net48 oracle). Thin aliases over the four
+// entries above -- no second implementation, so the two spellings can never
+// drift.
+int32_t icall_decimal_to_byte_value(const Il2CppDecimal* d) { return icall_decimal_to_byte(d); }
+int32_t icall_decimal_to_sbyte_value(const Il2CppDecimal* d) { return icall_decimal_to_sbyte(d); }
+int32_t icall_decimal_to_int16_value(const Il2CppDecimal* d) { return icall_decimal_to_int16(d); }
+int32_t icall_decimal_to_uint16_value(const Il2CppDecimal* d) { return icall_decimal_to_uint16(d); }
+
 //------------------------------------------------------------------------------
 // p0conv2 (D2): System.Convert's ROUNDING decimal -> integer conversions.
 //
@@ -2538,6 +2621,111 @@ int32_t DecimalGetHashCodeNet48(const Il2CppDecimal* d);
 int32_t icall_decimal_get_hash_code(const Il2CppDecimal* d)
 {
     return DecimalGetHashCodeNet48(d);
+}
+
+// decimalrem (轮 96): IConvertible.GetTypeCode for System.Decimal -- the
+// constant TypeCode.Decimal == 15 (net48 mscorlib typecode.cs; the same value
+// icall_object_get_type_code answers for the System.Decimal box). The
+// receiver is accepted so the instance-call ABI matches; the answer is
+// independent of it.
+int32_t icall_decimal_get_type_code(const Il2CppDecimal* d)
+{
+    (void)d;
+    return 15; // net48 TypeCode.Decimal
+}
+
+// decimalrem (轮 96): Decimal.GetBits(decimal) -- net48 returns a fresh
+// int32[4] { lo, mid, hi, flags } (Decimal.cs:528-531). The 16-byte
+// Il2CppDecimal image is byte-identical to the .NET struct, so the four
+// words are the struct's own fields: lo64 splits into lo (low32) and
+// mid (high32), hi32 is the top word, and flags carries bit31 sign +
+// bits16-23 scale (1234.5678m -> {12345678, 0, 0, 0x00040000}; 0m ->
+// flags 0; -1.5m -> flags 0x80010000).
+Il2CppArray* icall_decimal_get_bits(const Il2CppDecimal* d)
+{
+    Il2CppArray* result = il2cpp_array_new(nullptr, static_cast<int32_t>(sizeof(int32_t)),
+                                           false, 4);
+    int32_t* dst = reinterpret_cast<int32_t*>(result->data);
+    dst[0] = static_cast<int32_t>(d->lo64 & 0xFFFFFFFFu);
+    dst[1] = static_cast<int32_t>((d->lo64 >> 32) & 0xFFFFFFFFu);
+    dst[2] = static_cast<int32_t>(d->hi32);
+    dst[3] = d->flags;
+    return result;
+}
+
+// decimalrem (轮 96): Decimal.FromOACurrency(long) / ToOACurrency(decimal)
+// (net48 decimal.cs:190/220). A Currency value is the decimal scaled by
+// 10000: cy = 129900 <-> 12.99. FromOACurrency strips trailing zero digits
+// into the scale (net48 probe: 129900 -> "12.99" scale 2; 10000 -> "1.0000"
+// scale 4; 0 -> "0.0000" scale 4; 1 -> "0.0001" scale 4; -129900 -> "-12.99").
+void icall_decimal_from_oa_currency(Il2CppDecimal* result, int64_t cy)
+{
+    uint64_t absoluteCy;
+    bool isNegative = false;
+    if (cy < 0)
+    {
+        isNegative = true;
+        // net48 casts through ulong to accommodate long.MinValue.
+        absoluteCy = static_cast<uint64_t>(-(static_cast<int64_t>(cy)));
+    }
+    else
+    {
+        absoluteCy = static_cast<uint64_t>(cy);
+    }
+    int32_t scale = 4;
+    if (absoluteCy != 0)
+    {
+        while (scale != 0 && (absoluteCy % 10) == 0)
+        {
+            scale--;
+            absoluteCy /= 10;
+        }
+    }
+    const uint32_t lo = static_cast<uint32_t>(absoluteCy & 0xFFFFFFFFu);
+    const uint32_t mid = static_cast<uint32_t>(absoluteCy >> 32);
+    icall_decimal_ctor_5(result, static_cast<int32_t>(lo), static_cast<int32_t>(mid),
+                         0, isNegative, static_cast<uint8_t>(scale));
+}
+
+// ToOACurrency: round half-to-even to 4 fractional digits (RoundCore mode 0),
+// then multiply the mantissa by 10^(4 - scale) and reinterpret as the
+// currency Int64 (net48 DecCalc.VarCyFromDec). net48 probe: 12.99m -> 129900,
+// 1m -> 10000, 0m -> 0, 0.0001m -> 1, 0.00001m -> 0, -12.99m -> -129900,
+// decimal.MaxValue -> OverflowException.
+int64_t icall_decimal_to_oa_currency(const Il2CppDecimal* d)
+{
+    DecCalc v;
+    Load(v, d);
+    RoundCore(v, 4, 0);
+    const int32_t scale = v.Scale();
+    // 96-bit (uhi:umid:ulo) * 10^(4-scale) with overflow detection. RoundCore
+    // to 4 decimals leaves scale <= 4, so the exponent is non-negative.
+    uint64_t lo = v.ulo;
+    uint64_t mid = v.umid;
+    uint64_t h = v.uhi;
+    for (int32_t s = scale; s < 4; ++s)
+    {
+        const uint64_t lo2 = lo * 10ull;
+        const uint64_t mid2 = mid * 10ull + (lo2 >> 32);
+        const uint64_t h2 = h * 10ull + (mid2 >> 32);
+        if (h2 >> 32)
+        {
+            il2cpp_throw_overflow_exception("Value was either too large or too small for a Currency.");
+        }
+        lo = lo2 & 0xFFFFFFFFull;
+        mid = mid2 & 0xFFFFFFFFull;
+        h = h2 & 0xFFFFFFFFull;
+    }
+    if (h != 0)
+    {
+        il2cpp_throw_overflow_exception("Value was either too large or too small for a Currency.");
+    }
+    const uint64_t cy = lo | (mid << 32);
+    if (v.IsNegative())
+    {
+        return -static_cast<int64_t>(cy);
+    }
+    return static_cast<int64_t>(cy);
 }
 
 //------------------------------------------------------------------------------

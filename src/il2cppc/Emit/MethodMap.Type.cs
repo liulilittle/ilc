@@ -628,6 +628,67 @@ public static partial class MethodRefResolver
                 return I("il2cpp::il2cpp_typeinfo_is_nested_private", 0, true, false, true);
             case "get_IsVisible":
                 return I("il2cpp::il2cpp_typeinfo_is_visible", 0, true, false, true);
+            // typeattrs (轮 102): the REMAINING TypeAttributes bit predicates.
+            // net48 defines each as `(Attributes & Mask) == 0` or `!= 0`
+            // (IsAnsiClass is the inverted one: LayoutMask==Ansi(0) -> true);
+            // the runtime's il2cpp_typeinfo_get_attributes returns the RAW
+            // TypeDef.Attributes (the transpiler bakes t.RawAttributes), so the
+            // mask is applied at the call site. ECMA-335 TypeAttributes masks:
+            //   VisibilityMask 0x00000007, NotPublic 0x00000001(? no -- the
+            //   visibility bits: Public 0x1 / NotPublic 0x0), LayoutMask 0x18,
+            //   AutoLayout 0x00000000, Sequential 0x00000008, Explicit 0x00000010,
+            //   ClassSemanticsMask 0x20 (Interface), SpecialName 0x00000400,
+            //   Import 0x00001000, Serializable 0x00002000, ReservedMask 0x00030000
+            //   (Unicode 0x10000 / Auto 0x20000), SecurityMask 0x000C0000
+            //   (Transparent 0x00000000 / Critical 0x00020000).
+            // The predicate arms are named by the runtime helpers below so the
+            // mask lives in ONE place (the runtime), not duplicated per arm.
+            case "get_IsAnsiClass":
+                return I("il2cpp::il2cpp_typeinfo_is_ansi_class", 0, true, false, true);
+            case "get_IsAutoClass":
+                return I("il2cpp::il2cpp_typeinfo_is_auto_class", 0, true, false, true);
+            case "get_IsAutoLayout":
+                return I("il2cpp::il2cpp_typeinfo_is_auto_layout", 0, true, false, true);
+            case "get_IsByRef":
+                return I("il2cpp::il2cpp_typeinfo_is_by_ref", 0, true, false, true);
+            case "get_IsCOMObject":
+                return I("il2cpp::il2cpp_typeinfo_is_com_object", 0, true, false, true);
+            case "get_IsContextful":
+                return I("il2cpp::il2cpp_typeinfo_is_contextful", 0, true, false, true);
+            case "get_IsExplicitLayout":
+                return I("il2cpp::il2cpp_typeinfo_is_explicit_layout", 0, true, false, true);
+            case "get_IsGenericParameter":
+                return I("il2cpp::il2cpp_typeinfo_is_generic_parameter", 0, true, false, true);
+            case "get_IsImport":
+                return I("il2cpp::il2cpp_typeinfo_is_import", 0, true, false, true);
+            case "get_IsLayoutSequential":
+                return I("il2cpp::il2cpp_typeinfo_is_layout_sequential", 0, true, false, true);
+            case "get_IsMarshalByRef":
+                return I("il2cpp::il2cpp_typeinfo_is_marshal_by_ref", 0, true, false, true);
+            case "get_IsNestedAssembly":
+                return I("il2cpp::il2cpp_typeinfo_is_nested_assembly", 0, true, false, true);
+            case "get_IsNestedFamANDAssem":
+                return I("il2cpp::il2cpp_typeinfo_is_nested_fam_and_assem", 0, true, false, true);
+            case "get_IsNestedFamORAssem":
+                return I("il2cpp::il2cpp_typeinfo_is_nested_fam_or_assem", 0, true, false, true);
+            case "get_IsNestedFamily":
+                return I("il2cpp::il2cpp_typeinfo_is_nested_family", 0, true, false, true);
+            case "get_IsNotPublic":
+                return I("il2cpp::il2cpp_typeinfo_is_not_public", 0, true, false, true);
+            case "get_IsPointer":
+                return I("il2cpp::il2cpp_typeinfo_is_pointer", 0, true, false, true);
+            case "get_IsSecurityCritical":
+                return I("il2cpp::il2cpp_typeinfo_is_security_critical", 0, true, false, true);
+            case "get_IsSecuritySafeCritical":
+                return I("il2cpp::il2cpp_typeinfo_is_security_safe_critical", 0, true, false, true);
+            case "get_IsSecurityTransparent":
+                return I("il2cpp::il2cpp_typeinfo_is_security_transparent", 0, true, false, true);
+            case "get_IsSerializable":
+                return I("il2cpp::il2cpp_typeinfo_is_serializable", 0, true, false, true);
+            case "get_IsSpecialName":
+                return I("il2cpp::il2cpp_typeinfo_is_special_name", 0, true, false, true);
+            case "get_IsUnicodeClass":
+                return I("il2cpp::il2cpp_typeinfo_is_unicode_class", 0, true, false, true);
             // refl2 (A): Type.GetArrayRank -- net48 throws ArgumentException on a
             // non-array receiver (the runtime icall enforces it).
             case "GetArrayRank":

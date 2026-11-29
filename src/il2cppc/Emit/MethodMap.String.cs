@@ -271,6 +271,13 @@ case "ReplaceLineEndings":
                     return I("il2cpp::runtime::icall_string_contains_char", 1, true, false, true,
                         new[] { "s", "c" });
                 throw new NotSupportedException($"String.Contains with {ps.Length} arg(s) not wired -- LOUD whitelist (net48 Contains has only (string); the char/StringComparison forms are netcore-only); net48 RefSrc mscorlib/system/string.cs:2172");
+            // numparse (轮 100): System.String.GetTypeCode() -- TypeCode.String
+            // == 18 (constant; net48 mscorlib/system/typecode.cs).
+            case "GetTypeCode":
+                if (ps.Length == 0)
+                    return I("il2cpp::runtime::icall_type_code_of_kind", 0, true, false, true,
+                        new[] { "" }, "i", appendLiterals: new[] { "12" });
+                return null;
             case "GetHashCode":
                 // GetHashCode(StringComparison) (.NET Core 2.0+/net9) has NO
                 // mode-aware hash icall -- and mapping it onto the 0-param

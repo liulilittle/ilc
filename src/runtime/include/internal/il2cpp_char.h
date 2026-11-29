@@ -33,6 +33,7 @@
 // precedent -- null ResultKind).
 //------------------------------------------------------------------------------
 
+#include "il2cpp_string.h"   // Il2CppString (the (string,int) family + ConvertFromUtf32)
 #include <cstdint>
 
 namespace il2cpp {
@@ -113,5 +114,51 @@ bool icall_char_is_surrogate_pair(char16_t high, char16_t low);
 bool icall_char_s_is_surrogate_pair(Il2CppObject* s, int32_t index);
 int32_t icall_char_s_get_unicode_category(Il2CppObject* s, int32_t index);
 double icall_char_s_get_numeric_value(Il2CppObject* s, int32_t index);
+
+//------------------------------------------------------------------------------
+// The UTF-32 / case-with-culture / TryParse surface (probe-charutf).
+// ------------------------------------------------------------------------------
+// char.ConvertFromUtf32(int): a code point in [0, 0x10FFFF] excluding the
+// surrogate range becomes its 1- or 2-unit string; anything else raises
+// ArgumentOutOfRangeException (net48 measured: -1 and 0x110000 both AOORE).
+Il2CppString* icall_char_convert_from_utf32(int32_t codePoint);
+
+// char.ConvertToUtf32(char, char): a high+low surrogate pair -> the code
+// point; anything else raises ArgumentOutOfRangeException.
+int32_t icall_char_convert_to_utf32_pair(char16_t high, char16_t low);
+
+// char.ConvertToUtf32(string, int): the pair starting at `index` -> the code
+// point. A lone/ill-positioned surrogate raises ArgumentException (net48
+// measured); a null string -> ArgumentNullException; an out-of-range index
+// or a low surrogate first -> ArgumentOutOfRangeException.
+int32_t icall_char_convert_to_utf32(Il2CppObject* s, int32_t index);
+
+// char.GetUnicodeCategory(char): the same classification as the (string, int)
+// form, on a single unit (net48: the char overload has no index path).
+int32_t icall_char_get_unicode_category(char16_t c);
+
+// char.IsNumber(char): Unicode Nd/Nl/No (net48: '5' true, 'A' false,
+// U+00B2 true, U+0660 true, U+2160 true, U+00BD true).
+bool icall_char_is_number(char16_t c);
+
+// char.IsLetterOrDigit(string, int): the (string, int) form is not wired in
+// the M5 map yet; this helper carries the semantics (index bounds ->
+// ArgumentOutOfRangeException, null -> ArgumentNullException).
+bool icall_char_s_is_letter_or_digit(Il2CppObject* s, int32_t index);
+
+// char.ToLower(char, CultureInfo) / ToUpper(char, CultureInfo): net48 applies
+// the CULTURE's casing; the runtime's char domain is ASCII/Latin-1 only, so
+// the culture is dropped and the invariant case mapping is used (the same
+// contract as the parameterless ToLower/ToUpper).
+char16_t icall_char_to_lower_culture(char16_t c, Il2CppObject* culture);
+char16_t icall_char_to_upper_culture(char16_t c, Il2CppObject* culture);
+
+// char.ToString(IFormatProvider): identity (the provider is dropped).
+Il2CppString* icall_char_to_string_culture(int32_t utf16);
+
+// char.TryParse(string, out char): exactly one UTF-16 unit -> true; a null
+// string, an empty string or a longer string -> false with the out slot
+// zeroed (net48 never throws for TryParse).
+int32_t icall_char_try_parse(Il2CppObject* s, int32_t* result);
 
 }} // namespace il2cpp::runtime

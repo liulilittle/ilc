@@ -254,6 +254,733 @@ bool MatchesIgnoreCase(const char16_t* p, const char16_t* end, const char* word)
 } // namespace
 
 //------------------------------------------------------------------------------
+//-----------------------------------------------------------------------------
+// Narrow-integer NumberStyles-aware parse (numparse, 轮 100).
+//
+// net48 contract (measured on the reference assemblies' runtime, one process
+// per probe -- see .opencode/tmp/oracle_num):
+//   * Parse(string, NumberStyles, IFormatProvider):
+//       null text      -> ArgumentNullException
+//       malformed      -> FormatException
+//       out of range   -> OverflowException
+//       undefined bits -> ArgumentException (validated BEFORE the text)
+//   * Parse(string, IFormatProvider): styles default to NumberStyles.Integer
+//       (3) -- "FF" is FormatException, "1,000" is FormatException, "+9" ok.
+//   * TryParse(string, out T) / (string, IFormatProvider, out T): the default
+//       styles (Integer) and a NO-THROW contract (failure -> 0, out zeroed).
+//   * HexNumber: no sign is accepted at all ("-1" FormatException; "FF" is the
+//       raw magnitude, so byte "FF" == 255 and short "FFFF" == -1 -- the
+//       narrow two's-complement wrap).
+//   * The integer parsers take NO group separators in any culture.
+//------------------------------------------------------------------------------
+
+namespace {
+
+enum class ParseStatus
+{
+    Ok = 0,
+    Format = 1,
+    Overflow = 2,
+};
+
+bool IsAsciiWs16(char16_t c)
+{
+    return c == u' ' || (c >= u'\t' && c <= u'\r');
+}
+
+int HexDigit(char16_t c)
+{
+    if (c >= u'0' && c <= u'9') return c - u'0';
+    if (c >= u'a' && c <= u'f') return c - u'a' + 10;
+    if (c >= u'A' && c <= u'F') return c - u'A' + 10;
+    return -1;
+}
+
+constexpr int32_t kNumAllowLeadingWhite = 0x0001;
+constexpr int32_t kNumAllowTrailingWhite = 0x0002;
+constexpr int32_t kNumAllowLeadingSign = 0x0004;
+constexpr int32_t kNumAllowTrailingSign = 0x0008;
+constexpr int32_t kNumAllowParentheses = 0x0010;
+constexpr int32_t kNumAllowDecimalPoint = 0x0020;
+constexpr int32_t kNumAllowThousands = 0x0040;
+constexpr int32_t kNumAllowExponent = 0x0080;
+constexpr int32_t kNumAllowCurrencySymbol = 0x0100;
+constexpr int32_t kNumAllowHexSpecifier = 0x0200;
+constexpr int32_t kNumDefinedMask = 0x03FF;
+constexpr int32_t kNumInteger = kNumAllowLeadingWhite | kNumAllowTrailingWhite | kNumAllowLeadingSign;
+
+// Shared core: parses base 10 or base 16 in the net48 integer grammar.
+// Returns Ok / Format / Overflow. '*out' is only written on Ok.
+ParseStatus ParseStyledInteger(const char16_t* p, const char16_t* end, int32_t styles,
+                               int base, int64_t minVal, int64_t maxVal, int64_t* out)
+{
+    if ((styles & ~kNumDefinedMask) != 0)
+    {
+        il2cpp_throw_argument_exception(
+            "An undefined NumberStyles value is being used.\r\nParameter name: style");
+    }
+    const bool hex = (styles & kNumAllowHexSpecifier) != 0;
+    if (hex && (styles & ~kNumAllowHexSpecifier) != 0)
+    {
+        il2cpp_throw_argument_exception(
+            "AllowHexSpecifier cannot be combined with other NumberStyles values.");
+    }
+    if (base != 10 && base != 16)
+    {
+        il2cpp_throw_argument_exception("The number style is not supported for integer parsing.");
+    }
+    const bool allowLeadWs = (styles & kNumAllowLeadingWhite) != 0;
+    const bool allowTrailWs = (styles & kNumAllowTrailingWhite) != 0;
+    const bool allowSign = !hex && (styles & kNumAllowLeadingSign) != 0;
+
+    const char16_t* q = p;
+    if (allowLeadWs)
+    {
+        while (q < end && IsAsciiWs16(*q)) ++q;
+    }
+    bool negative = false;
+    if (allowSign && q < end && (*q == u'+' || *q == u'-'))
+    {
+        negative = (*q == u'-');
+        ++q;
+    }
+    if (hex && end - q >= 2 && q[0] == u'0' && (q[1] == u'x' || q[1] == u'X'))
+    {
+        q += 2;
+    }
+    uint64_t acc = 0;
+    bool anyDigit = false;
+    const int radix = hex ? 16 : base;
+    while (q < end)
+    {
+        int d;
+        if (radix == 16)
+        {
+            d = HexDigit(*q);
+        }
+        else
+        {
+            d = (*q >= u'0' && *q <= u'9') ? static_cast<int>(*q - u'0') : -1;
+        }
+        if (d < 0) break;
+        const uint64_t ub = static_cast<uint64_t>(d);
+        if (acc > (UINT64_MAX - ub) / static_cast<uint64_t>(radix))
+        {
+            return ParseStatus::Overflow;
+        }
+        acc = acc * static_cast<uint64_t>(radix) + ub;
+        anyDigit = true;
+        ++q;
+    }
+    if (!anyDigit)
+    {
+        return ParseStatus::Format;
+    }
+    if (allowTrailWs)
+    {
+        const char16_t* trail = q;
+        while (trail < end && IsAsciiWs16(*trail)) ++trail;
+        if (trail != end) return ParseStatus::Format;
+    }
+    else if (q != end)
+    {
+        return ParseStatus::Format;
+    }
+
+    if (hex)
+    {
+        // Raw magnitude into the narrow two's-complement cell. The width comes
+        // from the [minVal, maxVal] range the caller passes.
+        const int width = (maxVal == 255 && minVal == 0) ? 8
+            : (maxVal == 65535 && minVal == 0) ? 16
+            : (maxVal == 4294967295LL && minVal == 0) ? 32
+            : (maxVal == 127 && minVal == -128) ? 8
+            : (maxVal == 32767 && minVal == -32768) ? 16
+            : (maxVal == 2147483647LL && minVal == -2147483648LL) ? 32
+            : 64;
+        const uint64_t limit = (width == 8) ? 0xFFULL
+            : (width == 16) ? 0xFFFFULL
+            : (width == 32) ? 0xFFFFFFFFULL
+            : UINT64_MAX;
+        if (acc > limit)
+        {
+            return ParseStatus::Overflow;
+        }
+        int64_t v;
+        if (width == 8)
+        {
+            v = (minVal == 0)
+                ? static_cast<int64_t>(static_cast<uint8_t>(acc & 0xFF))
+                : static_cast<int64_t>(static_cast<int8_t>(static_cast<uint8_t>(acc & 0xFF)));
+        }
+        else if (width == 16)
+        {
+            v = (minVal == 0)
+                ? static_cast<int64_t>(static_cast<uint16_t>(acc & 0xFFFF))
+                : static_cast<int64_t>(static_cast<int16_t>(static_cast<uint16_t>(acc & 0xFFFF)));
+        }
+        else if (width == 32)
+        {
+            v = (minVal == 0)
+                ? static_cast<int64_t>(static_cast<uint32_t>(acc & 0xFFFFFFFFu))
+                : static_cast<int64_t>(static_cast<int32_t>(static_cast<uint32_t>(acc & 0xFFFFFFFFu)));
+        }
+        else
+        {
+            v = static_cast<int64_t>(acc);
+        }
+        *out = v;
+        return ParseStatus::Ok;
+    }
+
+    int64_t v;
+    if (negative)
+    {
+        if (acc > 9223372036854775808ULL) return ParseStatus::Overflow;
+        v = (acc == 9223372036854775808ULL) ? INT64_MIN : -static_cast<int64_t>(acc);
+    }
+    else
+    {
+        if (acc > static_cast<uint64_t>(INT64_MAX)) return ParseStatus::Overflow;
+        v = static_cast<int64_t>(acc);
+    }
+    if (v < minVal || v > maxVal)
+    {
+        return ParseStatus::Overflow;
+    }
+    *out = v;
+    return ParseStatus::Ok;
+}
+
+const Il2CppString* AsString(Il2CppObject* s)
+{
+    if (s == nullptr) return nullptr;
+    return reinterpret_cast<const Il2CppString*>(s);
+}
+
+// The throw factory is [[noreturn]] in il2cpp_exception.h; this wrapper is
+// NOT marked [[noreturn]] because g++ does not see through the call and
+// would warn "noreturn function does return" at the closing brace.
+void ThrowNullText()
+{
+    il2cpp_throw_argument_null_exception("text");
+}
+
+} // namespace
+
+// int32.Parse(string, NumberStyles, IFormatProvider).
+int32_t icall_string_parse_int32_styles(Il2CppObject* s, int32_t styles)
+{
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr) ThrowNullText();
+    int64_t v = 0;
+    switch (ParseStyledInteger(str->chars, str->chars + str->length, styles, 10,
+                               static_cast<int64_t>(INT32_MIN), static_cast<int64_t>(INT32_MAX), &v))
+    {
+        case ParseStatus::Ok: return static_cast<int32_t>(v);
+        case ParseStatus::Overflow:
+            il2cpp_throw_overflow_exception(
+                "Value was either too large or too small for the target type.\r\nParameter name: text");
+            break;
+        default:
+            il2cpp_throw_format_exception(
+                "The input text is not in a valid format.\r\nParameter name: text");
+            break;
+    }
+    return 0;
+}
+
+// int32.Parse(string, IFormatProvider): the net48 default styles (Integer).
+int32_t icall_string_parse_int32_provider(Il2CppObject* s)
+{
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr) ThrowNullText();
+    int64_t v = 0;
+    switch (ParseStyledInteger(str->chars, str->chars + str->length, kNumInteger, 10,
+                               static_cast<int64_t>(INT32_MIN), static_cast<int64_t>(INT32_MAX), &v))
+    {
+        case ParseStatus::Ok: return static_cast<int32_t>(v);
+        case ParseStatus::Overflow:
+            il2cpp_throw_overflow_exception(
+                "Value was either too large or too small for the target type.\r\nParameter name: text");
+            break;
+        default:
+            il2cpp_throw_format_exception(
+                "The input text is not in a valid format.\r\nParameter name: text");
+            break;
+    }
+    return 0;
+}
+
+// int64.Parse(string, NumberStyles, IFormatProvider).
+int64_t icall_string_parse_int64_styles(Il2CppObject* s, int32_t styles)
+{
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr) ThrowNullText();
+    int64_t v = 0;
+    switch (ParseStyledInteger(str->chars, str->chars + str->length, styles, 10,
+                               INT64_MIN, INT64_MAX, &v))
+    {
+        case ParseStatus::Ok: return v;
+        case ParseStatus::Overflow:
+            il2cpp_throw_overflow_exception(
+                "Value was either too large or too small for the target type.\r\nParameter name: text");
+            break;
+        default:
+            il2cpp_throw_format_exception(
+                "The input text is not in a valid format.\r\nParameter name: text");
+            break;
+    }
+    return 0;
+}
+
+// uint64 magnitude parse: the same grammar as ParseStyledInteger but with the
+// unsigned 64-bit range [0, UINT64_MAX]. A leading '-' is an OverflowException
+// (net48: ulong.Parse("-1") throws OverflowException), not a FormatException.
+ParseStatus ParseStyledU64(const char16_t* p, const char16_t* end, int32_t styles,
+                           uint64_t* out)
+{
+    if ((styles & ~kNumDefinedMask) != 0)
+    {
+        il2cpp_throw_argument_exception(
+            "An undefined NumberStyles value is being used.\r\nParameter name: style");
+    }
+    const bool hex = (styles & kNumAllowHexSpecifier) != 0;
+    if (hex && (styles & ~kNumAllowHexSpecifier) != 0)
+    {
+        il2cpp_throw_argument_exception(
+            "AllowHexSpecifier cannot be combined with other NumberStyles values.");
+    }
+    const bool allowLeadWs = (styles & kNumAllowLeadingWhite) != 0;
+    const bool allowTrailWs = (styles & kNumAllowTrailingWhite) != 0;
+    const bool allowSign = !hex && (styles & kNumAllowLeadingSign) != 0;
+
+    const char16_t* q = p;
+    if (allowLeadWs)
+    {
+        while (q < end && IsAsciiWs16(*q)) ++q;
+    }
+    bool negative = false;
+    if (allowSign && q < end && (*q == u'+' || *q == u'-'))
+    {
+        negative = (*q == u'-');
+        ++q;
+    }
+    if (hex && end - q >= 2 && q[0] == u'0' && (q[1] == u'x' || q[1] == u'X'))
+    {
+        q += 2;
+    }
+    const int radix = hex ? 16 : 10;
+    uint64_t acc = 0;
+    bool anyDigit = false;
+    while (q < end)
+    {
+        int d;
+        if (radix == 16)
+        {
+            d = HexDigit(*q);
+        }
+        else
+        {
+            d = (*q >= u'0' && *q <= u'9') ? static_cast<int>(*q - u'0') : -1;
+        }
+        if (d < 0) break;
+        const uint64_t ub = static_cast<uint64_t>(d);
+        if (acc > (UINT64_MAX - ub) / static_cast<uint64_t>(radix))
+        {
+            return ParseStatus::Overflow;
+        }
+        acc = acc * static_cast<uint64_t>(radix) + ub;
+        anyDigit = true;
+        ++q;
+    }
+    if (!anyDigit)
+    {
+        return ParseStatus::Format;
+    }
+    if (allowTrailWs)
+    {
+        const char16_t* trail = q;
+        while (trail < end && IsAsciiWs16(*trail)) ++trail;
+        if (trail != end) return ParseStatus::Format;
+    }
+    else if (q != end)
+    {
+        return ParseStatus::Format;
+    }
+    if (negative)
+    {
+        return ParseStatus::Overflow;
+    }
+    *out = acc;
+    return ParseStatus::Ok;
+}
+
+// uint64.Parse(string, NumberStyles, IFormatProvider). net48's unsigned
+// range check is [0, UINT64_MAX]: a NEGATIVE text is an OverflowException
+// (measured: ulong.Parse("-1") throws OverflowException), and the full
+// 2^64-1 magnitude is accepted.
+uint64_t icall_string_parse_uint64_styles(Il2CppObject* s, int32_t styles)
+{
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr) ThrowNullText();
+    uint64_t v = 0;
+    switch (ParseStyledU64(str->chars, str->chars + str->length, styles, &v))
+    {
+        case ParseStatus::Ok: return v;
+        case ParseStatus::Overflow:
+            il2cpp_throw_overflow_exception(
+                "Value was either too large or too small for the target type.\r\nParameter name: text");
+            break;
+        default:
+            il2cpp_throw_format_exception(
+                "The input text is not in a valid format.\r\nParameter name: text");
+            break;
+    }
+    return 0;
+}
+
+uint64_t icall_string_parse_uint64_provider(Il2CppObject* s)
+{
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr) ThrowNullText();
+    uint64_t v = 0;
+    switch (ParseStyledU64(str->chars, str->chars + str->length, kNumInteger, &v))
+    {
+        case ParseStatus::Ok: return v;
+        case ParseStatus::Overflow:
+            il2cpp_throw_overflow_exception(
+                "Value was either too large or too small for the target type.\r\nParameter name: text");
+            break;
+        default:
+            il2cpp_throw_format_exception(
+                "The input text is not in a valid format.\r\nParameter name: text");
+            break;
+    }
+    return 0;
+}
+
+int64_t icall_string_parse_int64_provider(Il2CppObject* s)
+{
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr) ThrowNullText();
+    int64_t v = 0;
+    switch (ParseStyledInteger(str->chars, str->chars + str->length, kNumInteger, 10,
+                               INT64_MIN, INT64_MAX, &v))
+    {
+        case ParseStatus::Ok: return v;
+        case ParseStatus::Overflow:
+            il2cpp_throw_overflow_exception(
+                "Value was either too large or too small for the target type.\r\nParameter name: text");
+            break;
+        default:
+            il2cpp_throw_format_exception(
+                "The input text is not in a valid format.\r\nParameter name: text");
+            break;
+    }
+    return 0;
+}
+
+// TryParse(string, NumberStyles, IFormatProvider, out int32): no-throw.
+int32_t icall_try_parse_int32_styles(Il2CppObject* s, int32_t styles, int32_t* result)
+{
+    if (result == nullptr) return 0;
+    *result = 0;
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr) return 0;
+    int64_t v = 0;
+    if (ParseStyledInteger(str->chars, str->chars + str->length, styles, 10,
+                           static_cast<int64_t>(INT32_MIN), static_cast<int64_t>(INT32_MAX),
+                           &v) != ParseStatus::Ok)
+    {
+        return 0;
+    }
+    *result = static_cast<int32_t>(v);
+    return 1;
+}
+
+int32_t icall_try_parse_int64_styles(Il2CppObject* s, int32_t styles, int64_t* result)
+{
+    if (result == nullptr) return 0;
+    *result = 0;
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr) return 0;
+    int64_t v = 0;
+    if (ParseStyledInteger(str->chars, str->chars + str->length, styles, 10,
+                           INT64_MIN, INT64_MAX, &v) != ParseStatus::Ok)
+    {
+        return 0;
+    }
+    *result = v;
+    return 1;
+}
+
+// The six narrow primitive Parse/TryParse shapes share one table-driven entry:
+//   kind: 0 sbyte, 1 byte, 2 int16, 3 uint16, 4 uint32, 5 uint64
+// The value crosses the ABI as int64_t (the caller's slot width is applied by
+// the emitter's cast).
+int64_t icall_narrow_parse_styles(Il2CppObject* s, int32_t styles, int32_t kind,
+                                  int32_t isTry)
+{
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr)
+    {
+        if (isTry) return 0;
+        ThrowNullText();
+    }
+    int64_t minVal = 0, maxVal = 0;
+    switch (kind)
+    {
+        case 0: minVal = -128; maxVal = 127; break;
+        case 1: minVal = 0; maxVal = 255; break;
+        case 2: minVal = -32768; maxVal = 32767; break;
+        case 3: minVal = 0; maxVal = 65535; break;
+        case 4: minVal = 0; maxVal = 4294967295LL; break;
+        case 5: minVal = 0; maxVal = INT64_MAX; break;
+        case 6: minVal = INT32_MIN; maxVal = INT32_MAX; break;
+        default: minVal = INT64_MIN; maxVal = INT64_MAX; break;
+    }
+    int64_t v = 0;
+    const ParseStatus st = ParseStyledInteger(str->chars, str->chars + str->length, styles,
+                                              10, minVal, maxVal, &v);
+    if (st != ParseStatus::Ok)
+    {
+        if (isTry) return 0;
+        if (st == ParseStatus::Overflow)
+        {
+            il2cpp_throw_overflow_exception(
+                "Value was either too large or too small for the target type.\r\nParameter name: text");
+        }
+        il2cpp_throw_format_exception(
+            "The input text is not in a valid format.\r\nParameter name: text");
+    }
+    return v;
+}
+
+// The narrow TryParse shapes: (string, out T) and (string, IFormatProvider,
+// out T) share the default-styles Integer grammar.
+int32_t icall_narrow_try_parse_default(Il2CppObject* s, int64_t* result, int32_t kind)
+{
+    const int32_t stylesArg = kNumInteger;
+    if (result == nullptr) return 0;
+    *result = 0;
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr) return 0;
+    if (kind == 5)
+    {
+        uint64_t u = 0;
+        const ParseStatus ust = ParseStyledU64(str->chars, str->chars + str->length,
+                                               stylesArg, &u);
+        if (ust != ParseStatus::Ok) return 0;
+        *result = static_cast<int64_t>(u);
+        return 1;
+    }
+    int64_t minVal = 0, maxVal = 0;
+    switch (kind)
+    {
+        case 0: minVal = -128; maxVal = 127; break;
+        case 1: minVal = 0; maxVal = 255; break;
+        case 2: minVal = -32768; maxVal = 32767; break;
+        case 3: minVal = 0; maxVal = 65535; break;
+        case 4: minVal = 0; maxVal = 4294967295LL; break;
+        case 5: minVal = 0; maxVal = INT64_MAX; break;
+        case 6: minVal = INT32_MIN; maxVal = INT32_MAX; break;
+        default: minVal = INT64_MIN; maxVal = INT64_MAX; break;
+    }
+    int64_t v = 0;
+    if (ParseStyledInteger(str->chars, str->chars + str->length, kNumInteger, 10,
+                           minVal, maxVal, &v) != ParseStatus::Ok)
+    {
+        return 0;
+    }
+    *result = v;
+    return 1;
+}
+
+// The narrow TryParse out slot is the NATIVE cell width (int32_t* for every
+// kind except uint64, which is int64_t*). These per-kind entry points write
+// the correctly-typed pointer so the emitter's "addr:i"/"addr:l" cast matches.
+int32_t icall_narrow_try_parse_default_i4(Il2CppObject* s, int32_t* result, int32_t kind)
+{
+    const int32_t stylesArg = kNumInteger;
+    if (result == nullptr) return 0;
+    *result = 0;
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr) return 0;
+    if (kind == 5)
+    {
+        uint64_t u = 0;
+        const ParseStatus ust = ParseStyledU64(str->chars, str->chars + str->length,
+                                               stylesArg, &u);
+        if (ust != ParseStatus::Ok) return 0;
+        *result = static_cast<int64_t>(u);
+        return 1;
+    }
+    int64_t minVal = 0, maxVal = 0;
+    switch (kind)
+    {
+        case 0: minVal = -128; maxVal = 127; break;
+        case 1: minVal = 0; maxVal = 255; break;
+        case 2: minVal = -32768; maxVal = 32767; break;
+        case 3: minVal = 0; maxVal = 65535; break;
+        case 4: minVal = 0; maxVal = 4294967295LL; break;
+        case 5: minVal = 0; maxVal = INT64_MAX; break;
+        case 6: minVal = INT32_MIN; maxVal = INT32_MAX; break;
+        default: minVal = INT64_MIN; maxVal = INT64_MAX; break;
+    }
+    int64_t v = 0;
+    if (ParseStyledInteger(str->chars, str->chars + str->length, kNumInteger, 10,
+                           minVal, maxVal, &v) != ParseStatus::Ok)
+    {
+        return 0;
+    }
+    *result = static_cast<int32_t>(v);
+    return 1;
+}
+
+int32_t icall_narrow_try_parse_styles_i4(Il2CppObject* s, int32_t styles, int32_t* result, int32_t kind)
+{
+    const int32_t stylesArg = styles;
+    if (result == nullptr) return 0;
+    *result = 0;
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr) return 0;
+    if (kind == 5)
+    {
+        uint64_t u = 0;
+        const ParseStatus ust = ParseStyledU64(str->chars, str->chars + str->length,
+                                               stylesArg, &u);
+        if (ust != ParseStatus::Ok) return 0;
+        *result = static_cast<int64_t>(u);
+        return 1;
+    }
+    int64_t minVal = 0, maxVal = 0;
+    switch (kind)
+    {
+        case 0: minVal = -128; maxVal = 127; break;
+        case 1: minVal = 0; maxVal = 255; break;
+        case 2: minVal = -32768; maxVal = 32767; break;
+        case 3: minVal = 0; maxVal = 65535; break;
+        case 4: minVal = 0; maxVal = 4294967295LL; break;
+        case 5: minVal = 0; maxVal = INT64_MAX; break;
+        case 6: minVal = INT32_MIN; maxVal = INT32_MAX; break;
+        default: minVal = INT64_MIN; maxVal = INT64_MAX; break;
+    }
+    int64_t v = 0;
+    if (ParseStyledInteger(str->chars, str->chars + str->length, styles, 10,
+                           minVal, maxVal, &v) != ParseStatus::Ok)
+    {
+        return 0;
+    }
+    *result = static_cast<int32_t>(v);
+    return 1;
+}
+
+// The narrow TryParse(string, NumberStyles, IFormatProvider, out T) shapes.
+int32_t icall_narrow_try_parse_styles(Il2CppObject* s, int32_t styles, int64_t* result, int32_t kind)
+{
+    const int32_t stylesArg = styles;
+    if (result == nullptr) return 0;
+    *result = 0;
+    const Il2CppString* str = AsString(s);
+    if (str == nullptr) return 0;
+    if (kind == 5)
+    {
+        uint64_t u = 0;
+        const ParseStatus ust = ParseStyledU64(str->chars, str->chars + str->length,
+                                               stylesArg, &u);
+        if (ust != ParseStatus::Ok) return 0;
+        *result = static_cast<int64_t>(u);
+        return 1;
+    }
+    int64_t minVal = 0, maxVal = 0;
+    switch (kind)
+    {
+        case 0: minVal = -128; maxVal = 127; break;
+        case 1: minVal = 0; maxVal = 255; break;
+        case 2: minVal = -32768; maxVal = 32767; break;
+        case 3: minVal = 0; maxVal = 65535; break;
+        case 4: minVal = 0; maxVal = 4294967295LL; break;
+        case 5: minVal = 0; maxVal = INT64_MAX; break;
+        case 6: minVal = INT32_MIN; maxVal = INT32_MAX; break;
+        default: minVal = INT64_MIN; maxVal = INT64_MAX; break;
+    }
+    int64_t v = 0;
+    if (ParseStyledInteger(str->chars, str->chars + str->length, styles, 10,
+                           minVal, maxVal, &v) != ParseStatus::Ok)
+    {
+        return 0;
+    }
+    *result = v;
+    return 1;
+}
+
+// The Double/Single ordering operators (numparse, 轮 100). The IEEE-754
+// comparison semantics come from the operators themselves: NaN makes == false,
+// != true, and every ordering false. The float variants read the 32-bit
+// pattern out of the double carrier (the float-in-double model).
+bool il2cpp_double_op_equality(double a, double b) { return a == b; }
+bool il2cpp_double_op_inequality(double a, double b) { return a != b; }
+bool il2cpp_double_op_less_than(double a, double b) { return a < b; }
+bool il2cpp_double_op_greater_than(double a, double b) { return a > b; }
+bool il2cpp_double_op_less_than_or_equal(double a, double b) { return a <= b; }
+bool il2cpp_double_op_greater_than_or_equal(double a, double b) { return a >= b; }
+
+float NarrowFloat(double carrier)
+{
+    return static_cast<float>(carrier);
+}
+
+bool il2cpp_single_op_equality(double a, double b)
+{
+    return NarrowFloat(a) == NarrowFloat(b);
+}
+bool il2cpp_single_op_inequality(double a, double b)
+{
+    return NarrowFloat(a) != NarrowFloat(b);
+}
+bool il2cpp_single_op_less_than(double a, double b)
+{
+    return NarrowFloat(a) < NarrowFloat(b);
+}
+bool il2cpp_single_op_greater_than(double a, double b)
+{
+    return NarrowFloat(a) > NarrowFloat(b);
+}
+bool il2cpp_single_op_less_than_or_equal(double a, double b)
+{
+    return NarrowFloat(a) <= NarrowFloat(b);
+}
+bool il2cpp_single_op_greater_than_or_equal(double a, double b)
+{
+    return NarrowFloat(a) >= NarrowFloat(b);
+}
+
+// GetTypeCode constants (net48 mscorlib/system/typecode.cs): the values the
+// per-type IConvertible.GetTypeCode() answer. 5 SByte, 6 Byte, 7 Int16,
+// 8 UInt16, 9 Int32, 10 UInt32, 11 Int64, 12 UInt64, 13 Single, 14 Double,
+// 15 Decimal, 16 DateTime, 18 String, 3 Boolean, 4 Char, 1 Object.
+int32_t icall_type_code_of_kind(int32_t kind)
+{
+    switch (kind)
+    {
+        case 0: return 5;   // System.SByte
+        case 1: return 6;   // System.Byte
+        case 2: return 7;   // System.Int16
+        case 3: return 8;   // System.UInt16
+        case 4: return 9;   // System.Int32
+        case 5: return 10;  // System.UInt32
+        case 6: return 11;  // System.Int64
+        case 7: return 12;  // System.UInt64
+        case 8: return 13;  // System.Single
+        case 9: return 14;  // System.Double
+        case 10: return 3;  // System.Boolean
+        case 11: return 4;  // System.Char
+        case 12: return 18; // System.String
+        default: return 1;  // System.Object
+    }
+}
+
 // icall_try_parse_int32 / int64 / byte -- base-10 integers.
 //------------------------------------------------------------------------------
 int32_t icall_try_parse_int32(Il2CppObject* s, int32_t* result)

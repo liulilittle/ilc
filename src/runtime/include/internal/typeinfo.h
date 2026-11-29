@@ -1170,6 +1170,40 @@ int32_t il2cpp_typeinfo_get_attributes(Il2CppObject* typeName);
 int32_t il2cpp_typeinfo_is_nested_public(Il2CppObject* typeName);
 int32_t il2cpp_typeinfo_is_nested_private(Il2CppObject* typeName);
 int32_t il2cpp_typeinfo_is_visible(Il2CppObject* typeName);
+// typeattrs (轮 102): the remaining ECMA TypeAttributes bit predicates, all
+// derived from the SAME raw TypeDef.Attributes (get_attributes) so the masks
+// live in the runtime only. net48's IsAnsiClass is the inverted LayoutMask
+// test; the nested-visibility family compares Attributes & 0x7 to the exact
+// ECMA value (NestedAssembly=5 / NestedFamANDAssem=6 / NestedFamORAssem=7 /
+// NestedFamily=4); the three security attributes test the SecurityMask 0xC0000
+// (Transparent=0 / Critical=0x20000 / SafeCritical=0x40000). The six
+// non-attribute shape predicates (IsByRef / IsPointer / IsCOMObject /
+// IsContextful / IsMarshalByRef / IsGenericParameter) answer False for a
+// name-string Type VALUE (the AOT model has no such carrier).
+int32_t il2cpp_typeinfo_get_attributes_from_name(const char* buf);
+int32_t il2cpp_typeinfo_is_ansi_class(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_auto_class(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_auto_layout(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_layout_sequential(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_explicit_layout(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_not_public(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_nested_assembly(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_nested_fam_and_assem(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_nested_fam_or_assem(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_nested_family(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_import(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_serializable(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_special_name(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_unicode_class(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_security_critical(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_security_safe_critical(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_security_transparent(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_by_ref(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_pointer(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_com_object(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_contextful(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_marshal_by_ref(Il2CppObject* typeName);
+int32_t il2cpp_typeinfo_is_generic_parameter(Il2CppObject* typeName);
 // refl2 (A): Type.Equals(object) for a NON-Type argument -- net48 answers
 // False unconditionally (never an exception). A null receiver keeps the
 // net48 NullReferenceException. The argument is ignored (it is never a Type in
