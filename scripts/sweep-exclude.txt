@@ -73,3 +73,13 @@ file-set-access-control   # LOUD contract: File.SetAccessControl(path, FileSecur
 # here (and in sweep-exclude.txt) so the byte-exact sweep does not count it a
 # permanent FAIL while loud-gate verifies it still throws.
 probe-marshal-clsid  # LOUD contract: Marshal.GetTypeFromCLSID must reject (no RCW machinery), never emit a phantom symbol
+
+# --- Clipboard global-lock contention (environment, controlled) ---
+# clipops opens the WINDOWS GLOBAL clipboard (OpenClipboard) and retries for
+# ~400ms; under a parallel sweep another process may hold the clipboard open
+# longer than that window, so the single owner cannot be acquired and the
+# case FAILs against a passing oracle. It always PASSes in isolation (every
+# manual rerun), i.e. this is a shared-global-resource race, NOT a runtime
+# defect. Registered here so a full sweep does not count it a permanent FAIL;
+# run `-Cases clipops` standalone to verify the clipboard surface itself.
+clipops  # CLIPBOARD: Windows global-clipboard lock contention under parallel sweep (single-run PASS; environment race, not a code defect)
