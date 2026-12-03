@@ -60,30 +60,41 @@ namespace Cases
             int nread2 = fs.Read(rb2, 0, 4);
             Console.WriteLine("beginwrite=" + nread2 + "/" + BitConverter.ToString(rb2));
 
-            // FlushAsync -> fire-and-forget (ok on completion).
+            // FlushAsync -> completes (deterministic: flush then assert).
             Task flushTask = fs.FlushAsync();
+            flushTask.Wait();
             Console.WriteLine("flushasync=ok");
 
-            // ReadAsync(byte[],int,int) -> fire-and-forget; verify via sync Read.
-            Task readTask = fs.ReadAsync(new byte[4], 0, 4);
+            // ReadAsync(byte[],int,int): WAIT for completion (deterministic;
+            // the fire-and-forget form races in net48 too -- 10 runs
+            // interleave readasync=0/4), then assert the buffer holds the
+            // first 4 bytes and the stream advanced by 4.
             fs.Position = 0;
             byte[] rb3 = new byte[4];
-            int n3 = fs.Read(rb3, 0, 4);
-            Console.WriteLine("readasync=" + n3);
+            Task readTask = fs.ReadAsync(rb3, 0, 4);
+            readTask.Wait();
+            Console.WriteLine("readasync=" + BitConverter.ToString(rb3)
+                + "@pos" + fs.Position);
 
-            // WriteAsync(byte[],int,int) -> fire-and-forget; verify via sync Read.
+            // WriteAsync(byte[],int,int): WAIT for completion before the sync
+            // read-back, so the written bytes are deterministic (net48's
+            // fire-and-forget form returns stale 01-02 on races).
             fs.Position = 0;
             byte[] wb2 = new byte[] { 0x10, 0x20 };
             Task writeTask = fs.WriteAsync(wb2, 0, 2);
+            writeTask.Wait();
             fs.Position = 0;
             byte[] rb4 = new byte[2];
             int n4 = fs.Read(rb4, 0, 2);
             Console.WriteLine("writeasync=" + n4 + "/" + BitConverter.ToString(rb4));
 
-            // CopyToAsync(MemoryStream) -> fire-and-forget; verify destination.
+            // CopyToAsync(MemoryStream): WAIT for completion so the
+            // destination is fully populated (the fire-and-forget form reads
+            // it before the copy lands).
             fs.Position = 0;
             var ms = new MemoryStream();
             Task copyTask = fs.CopyToAsync(ms);
+            copyTask.Wait();
             byte[] copied = ms.ToArray();
             Console.WriteLine("copytoasync=" + copied.Length + "/" + BitConverter.ToString(copied));
 

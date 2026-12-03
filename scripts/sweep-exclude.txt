@@ -73,12 +73,3 @@ file-set-access-control   # LOUD contract: File.SetAccessControl(path, FileSecur
 # here (and in sweep-exclude.txt) so the byte-exact sweep does not count it a
 # permanent FAIL while loud-gate verifies it still throws.
 probe-marshal-clsid  # LOUD contract: Marshal.GetTypeFromCLSID must reject (no RCW machinery), never emit a phantom symbol
-# --- Stream async surface (semantic deviation, controlled) ---
-# probe-stream139's ReadAsync returns the synchronous byte count (4) and
-# WriteAsync completes synchronously (01-02 order preserved), whereas net48's
-# fire-and-forget async writes are BUFFERED and may reorder (net48 oracle:
-# readasync=0, writeasync=2/10-20). The minimal Stream model completes every
-# async op synchronously (documented in the case's header). This is a
-# DETERMINISTIC semantic deviation, not a race, so it cannot be byte-compared;
-# registered here so a full sweep does not count it a permanent FAIL.
-probe-stream139  # Stream async ops complete synchronously (documented deviation): readasync/writeasync ordering differs from net48

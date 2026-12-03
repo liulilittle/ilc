@@ -571,3 +571,15 @@ probe-filereplace140  # GREEN anchor: File.Replace net48 semantics (missing-dst 
 # the selector-call counts at create/pass1/pass2 AND the downstream surface
 # (First/Count/Any/ToArray) byte-exact against net48.
 probe-grp-lazy-rs  # GREEN anchor: GroupBy key+resultSelector deferred (zero-create, re-run per enumeration)
+
+# --- Stream async surface (deterministic annotations, was sweep-excluded) ---
+# probe-stream139: the fire-and-forget ReadAsync/WriteAsync forms race in
+# net48 TOO (10 oracle runs interleave readasync=0/4, writeasync stale
+# 01-02 vs 10-20), so they are not byte-compare-able. The probe now WAITS for
+# each async op (flush/read/write/copy) before asserting, making every
+# assertion deterministic. This exposed and fixed a real runtime defect: the
+# FileStream CopyToAsync copied 0 bytes because icall_stream_copy_to bounded
+# the copy by StreamState::length (0 for a FileStream; only SetLength updates
+# it). The copy loop now reads through EOF, and the probe's copytoasync
+# asserts the full 8-byte destination byte-exact against net48.
+probe-stream139  # GREEN anchor: Stream async deterministic post-Wait surface (flush/read/write/copy + Correct CopyTo)

@@ -3250,24 +3250,20 @@ void icall_stream_copy_to(Il2CppObject* self, Il2CppObject* destination, int32_t
         il2cpp_throw_not_supported_exception("Stream does not support writing.");
         return;
     }
-    const int64_t remaining = src->length - src->pos;
-    if (remaining <= 0)
+    // Copy in 'bufferSize' chunks through the backend read/write until the
+    // SOURCE return EOF (a 0-byte read). This is the net48 CopyTo semantic:
+    // the loop reads until the source stream has no more data. The length is
+    // NOT used as the bound -- a FileStream's StreamState::length is only
+    // updated by SetLength (fwrite path never touches it), so a length-based
+    // remaining pre-check would copy 0 bytes from a FileStream that has data.
+    for (;;)
     {
-        return; // nothing left to copy (src position already at/after EOF)
-    }
-    // Copy in 'bufferSize' chunks through the backend read/write (works for
-    // file and memory sources). A failed write (a non-expandable destination
-    // past capacity) raises NotSupportedException.
-    int64_t left = remaining;
-    while (left > 0)
-    {
-        const int32_t chunk = static_cast<int32_t>(left < bufferSize ? left : bufferSize);
-        unsigned char* tmp = static_cast<unsigned char*>(std::malloc(static_cast<size_t>(chunk)));
+        unsigned char* tmp = static_cast<unsigned char*>(std::malloc(static_cast<size_t>(bufferSize)));
         if (tmp == nullptr)
         {
             return;
         }
-        const int32_t got = il2cpp_stream_read(src, tmp, chunk);
+        const int32_t got = il2cpp_stream_read(src, tmp, bufferSize);
         if (got <= 0)
         {
             std::free(tmp);
@@ -3280,7 +3276,6 @@ void icall_stream_copy_to(Il2CppObject* self, Il2CppObject* destination, int32_t
             il2cpp_throw_not_supported_exception("Stream does not support writing.");
             return;
         }
-        left -= got;
     }
 }
 
