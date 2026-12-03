@@ -10748,6 +10748,92 @@ Il2CppObject* il2cpp_linq_grouping_result_first(Il2CppObject* result)
     return il2cpp_linq_grouping_result_get_grouping(result, 0);
 }
 
+// FindGroupResultValueAt -- the shared per-index TResult extractor for the
+// whole GroupBy result. rsKind == 0 yields the bucket OBJECT at `index`;
+// rsKind >= 1 yields the result-selector TResult VALUE at `index` (boxed for
+// the value families, a direct reference for the reference family). The
+// caller has already BeginView'd `result` and validated bounds.
+Il2CppObject* FindGroupResultValueAt(Il2CppObject* result, int32_t index)
+{
+    Il2CppLinqGroupingResult* res = AsGroupingResult(result);
+    const int32_t rsKind = GrpMetaByte(res->meta, 8);
+    if (rsKind == 0)
+    {
+        return il2cpp_linq_grouping_result_get_grouping(result, index);
+    }
+    RootScope roots;
+    roots.Add(reinterpret_cast<void**>(&result));
+    Il2CppArray* arr = ApplyResultSelector(result, res->resSel, rsKind,
+                                           GrpMetaByte(res->meta, 16));
+    roots.Add(reinterpret_cast<void**>(&arr));
+    if (arr == nullptr || index < 0 || index >= arr->length)
+    {
+        il2cpp_throw_argument_out_of_range_exception("index",
+            "Index was out of range. Must be non-negative and less than the size of the collection.");
+    }
+    if (rsKind == 2)
+    {
+        Il2CppObject** slot = reinterpret_cast<Il2CppObject**>(
+            il2cpp_array_get_elem_ptr(arr, index));
+        return *slot;
+    }
+    if (rsKind == 1)
+        return il2cpp_box_int32(nullptr, *reinterpret_cast<int32_t*>(
+            il2cpp_array_get_elem_ptr(arr, index)));
+    if (rsKind == 3)
+        return runtime::icall_box_long(*reinterpret_cast<int64_t*>(
+            il2cpp_array_get_elem_ptr(arr, index)));
+    if (rsKind == 4)
+        return runtime::icall_box_double(*reinterpret_cast<double*>(
+            il2cpp_array_get_elem_ptr(arr, index)));
+    if (rsKind == 5)
+        return runtime::icall_box_float(static_cast<double>(
+            *reinterpret_cast<float*>(il2cpp_array_get_elem_ptr(arr, index))));
+    il2cpp_throw_not_supported_exception("GroupBy: unsupported TResult family code.");
+}
+
+Il2CppObject* il2cpp_linq_grouping_result_last(Il2CppObject* result)
+{
+    ThrowIfNullReceiver(result);
+    result = BeginView(result); // one rebuild per top-level enumeration (W11)
+    Il2CppLinqGroupingResult* res = AsGroupingResult(result);
+    if (res->count == 0)
+    {
+        il2cpp_throw_invalid_operation_exception("Sequence contains no elements");
+    }
+    // impl-grpresult: Last yields the LAST bucket (rsKind == 0) or the LAST
+    // TResult value (rsKind >= 1); a full view materialization keeps the
+    // result-selector on the shared ApplyResultSelector kernel.
+    return FindGroupResultValueAt(result, res->count - 1);
+}
+
+Il2CppObject* il2cpp_linq_grouping_result_last_or_default(Il2CppObject* result)
+{
+    ThrowIfNullReceiver(result);
+    result = BeginView(result); // one rebuild per top-level enumeration (W11)
+    Il2CppLinqGroupingResult* res = AsGroupingResult(result);
+    if (res->count == 0)
+    {
+        return nullptr;
+    }
+    return FindGroupResultValueAt(result, res->count - 1);
+}
+
+Il2CppObject* il2cpp_linq_grouping_result_element_at(Il2CppObject* result, int32_t index)
+{
+    ThrowIfNullReceiver(result);
+    result = BeginView(result); // one rebuild per top-level enumeration (W11)
+    Il2CppLinqGroupingResult* res = AsGroupingResult(result);
+    if (index < 0 || index >= res->count)
+    {
+        il2cpp_throw_argument_out_of_range_exception("index",
+            "Index was out of range. Must be non-negative and less than the size of the collection.");
+    }
+    // impl-grpresult: ElementAt yields the bucket (rsKind == 0) or the TResult
+    // value at the given index (rsKind >= 1).
+    return FindGroupResultValueAt(result, index);
+}
+
 Il2CppObject* il2cpp_linq_grouping_result_first_or_default(Il2CppObject* result)
 {
     ThrowIfNullReceiver(result);

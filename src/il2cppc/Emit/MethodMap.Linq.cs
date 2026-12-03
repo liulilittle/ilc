@@ -1742,6 +1742,15 @@ string? smListKind = LinqListKindOfElemByte(genArgs[0], genArgNames, 0)
                 case "FirstOrDefault" when count < 2:
                     return I("il2cpp::il2cpp_linq_grouping_result_first_or_default", 1, true, true, false,
                         new[] { "" }, returnTypeName: "System.Linq.IGrouping");
+                case "Last" when count < 2:
+                    return I("il2cpp::il2cpp_linq_grouping_result_last", 1, true, true, false, new[] { "" },
+                        returnTypeName: "System.Linq.IGrouping");
+                case "LastOrDefault" when count < 2:
+                    return I("il2cpp::il2cpp_linq_grouping_result_last_or_default", 1, true, true, false,
+                        new[] { "" }, returnTypeName: "System.Linq.IGrouping");
+                case "ElementAt" when count == 2:
+                    return I("il2cpp::il2cpp_linq_grouping_result_element_at", 2, true, true, false,
+                        new[] { "", "i" }, returnTypeName: "System.Linq.IGrouping");
                 case "Where" when count >= 2:
                     // b5-gaps section 87: Where over the GroupBy RESULT (the
                     // same IEnumerable<IGrouping> surface as the ILookup

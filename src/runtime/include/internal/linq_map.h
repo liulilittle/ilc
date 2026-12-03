@@ -1521,6 +1521,9 @@ Il2CppObject* il2cpp_linq_grouping_result_to_list(Il2CppObject* result);
 Il2CppArray*  il2cpp_linq_grouping_result_to_array(Il2CppObject* result);
 Il2CppObject* il2cpp_linq_grouping_result_first(Il2CppObject* result);
 Il2CppObject* il2cpp_linq_grouping_result_first_or_default(Il2CppObject* result);
+Il2CppObject* il2cpp_linq_grouping_result_last(Il2CppObject* result);
+Il2CppObject* il2cpp_linq_grouping_result_last_or_default(Il2CppObject* result);
+Il2CppObject* il2cpp_linq_grouping_result_element_at(Il2CppObject* result, int32_t index);
 bool          il2cpp_linq_grouping_result_any(Il2CppObject* result);
 
 // Sum on a grouping (the per-bucket aggregate): CHECKED int32 addition over
