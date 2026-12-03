@@ -2178,31 +2178,73 @@ int64_t icall_fileinfo_get_length(Il2CppObject* self)
 #endif
 }
 
-// File.Replace(sourceFile, destinationFile): replaces 'destinationFile' with
-// 'sourceFile' -- net48: copy-overwrite followed by deleting the source (the
-// destination backup that net48 keeps is not modelled). Returns 0 on success,
-// non-zero on any failure (missing source/destination, unopenable path -- the
-// FileNotFoundException analogue). Signature is (string,string) receiver-less.
-int32_t icall_file_replace(Il2CppObject* sourceFile, Il2CppObject* destinationFile)
+// File.Replace(sourceFile, destinationFile, backupFileName): replaces
+// 'destinationFile' with 'sourceFile'. net48 semantics (oracle-measured):
+//   * a null source / destination throws System.ArgumentNullException;
+//   * a MISSING destination throws System.IO.FileNotFoundException and the
+//     SOURCE file is left untouched;
+//   * the destination's previous content moves to backupFileName when that
+//     name is non-null (the old content is dropped otherwise);
+//   * on success the source is consumed.
+// backupFileName travels as a managed string or null.
+int32_t icall_file_replace_backup(Il2CppObject* sourceFile,
+                                  Il2CppObject* destinationFile,
+                                  Il2CppObject* backupFileName)
 {
+    if (sourceFile == nullptr || destinationFile == nullptr)
+    {
+        il2cpp_throw_new("System.ArgumentNullException,System.ArgumentException,"
+                         "System.SystemException,System.Exception",
+                         "Value cannot be null.");
+    }
+
     const std::vector<wchar_t> wsrc = CsToWide(sourceFile);
     const std::vector<wchar_t> wdst = CsToWide(destinationFile);
 
-    if (wsrc.empty() || wdst.empty())
-
+    // net48 rejects a destination that does not exist BEFORE touching either
+    // file, so the source survives the failure.
+    DWORD dstAttrs = ::GetFileAttributesW(wdst.data());
+    if (dstAttrs == INVALID_FILE_ATTRIBUTES)
+    {
+        il2cpp_throw_new("System.IO.FileNotFoundException,System.IO.IOException,"
+                         "System.SystemException,System.Exception",
+                         "Could not find file.");
         return 1;
+    }
 
-    // copy-overwrite (net48: destination is replaced unconditionally)
+    // The backup receives the destination's OLD bytes before the copy.
+    if (backupFileName != nullptr)
+    {
+        const std::vector<wchar_t> wbak = CsToWide(backupFileName);
+        if (wbak.empty())
+        {
+            il2cpp_throw_new("System.ArgumentException,System.SystemException,"
+                             "System.Exception",
+                             "Value cannot be null.");
+        }
+        if (::CopyFileW(wdst.data(), wbak.data(), FALSE) == 0)
+        {
+            return 1;
+        }
+    }
+
+    // copy-overwrite, then consume the source.
     if (::CopyFileW(wsrc.data(), wdst.data(), FALSE) == 0)
 
         return 1;
 
-    // then delete the source (net48 keeps it as .bak; this runtime drops it)
     if (!plat_file_remove(CsToUtf8(sourceFile).c_str()))
 
         return 1;
 
     return 0;
+}
+
+// File.Replace(sourceFile, destinationFile): the 2-argument overload --
+// identical semantics with no backup file.
+int32_t icall_file_replace(Il2CppObject* sourceFile, Il2CppObject* destinationFile)
+{
+    return icall_file_replace_backup(sourceFile, destinationFile, nullptr);
 }
 
 // File.AppendAllLines(path, lines): appends each string element as a UTF-8

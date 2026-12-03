@@ -234,15 +234,18 @@ public static partial class MethodRefResolver
                             "(string,FileMode,FileAccess,FileShare) [Reference Source file.cs:126,129,132]");
                     case "Replace":
                         // File.Replace(sourceFile, destinationFile, backupFileName?):
-                        // backupFileName is not modelled (no per-table backup
-                        // slot), ignoreMetadataErrors is dropped. Both overloads
-                        // ride icall_file_replace(src, dst).
+                        // net48 semantics (oracle-measured) -- a null source/destination
+                        // throws ArgumentNullException, a missing destination throws
+                        // FileNotFoundException and leaves the source untouched, and the
+                        // destination's old bytes move to backupFileName. The 3-arg
+                        // overload therefore forwards the backup name; the bool of the
+                        // 4-arg form (ignoreMetadataErrors) is dropped.
                         if (ps.Length == 3 && ps[0] == 0x0E && ps[1] == 0x0E && ps[2] == 0x0E)
-                            return I("il2cpp::runtime::icall_file_replace", 2, false, false, false,
-                                new[] { "", "" }, appendLiterals: new[] { "drop" });
+                            return I("il2cpp::runtime::icall_file_replace_backup", 3, false, false, false,
+                                new[] { "", "", "" });
                         if (ps.Length == 4 && ps[0] == 0x0E && ps[1] == 0x0E && ps[2] == 0x0E && ps[3] == 0x02)
-                            return I("il2cpp::runtime::icall_file_replace", 2, false, false, false,
-                                new[] { "", "" }, appendLiterals: new[] { "drop", "drop" });
+                            return I("il2cpp::runtime::icall_file_replace_backup", 3, false, false, false,
+                                new[] { "", "", "" }, appendLiterals: new[] { "drop" });
                         throw new NotSupportedException(
                             $"LOUD whitelist (net48 has no such overload): File.Replace with {ps.Length} " +
                             "param(s) -- net48 has (string,string,string) and (string,string,string,bool) " +

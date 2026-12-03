@@ -163,11 +163,18 @@ int32_t icall_file_copy_overwrite(Il2CppObject* source, Il2CppObject* dest,
 // on EXDEV). 0 on success, -1 for a null path, non-zero on failure.
 int32_t icall_file_move(Il2CppObject* source, Il2CppObject* dest);
 
-// File.Replace(sourceFile, destinationFile): replaces 'destinationFile' with
-// 'sourceFile' -- net48: copy-overwrite followed by deleting the source (the
-// destination backup that net48 keeps is not modelled). Returns 0 on success,
-// non-zero on any failure (missing source/destination, unopenable path -- the
-// FileNotFoundException analogue). Signature is (string,string) receiver-less.
+// File.Replace(sourceFile, destinationFile, backupFileName): replaces
+// 'destinationFile' with 'sourceFile' (net48 semantics, oracle-measured): a
+// null source/destination throws ArgumentNullException; a missing destination
+// throws FileNotFoundException and leaves the source untouched; the
+// destination's previous content moves to backupFileName when non-null.
+// backupFileName is a managed string or null. Receiver-less.
+int32_t icall_file_replace_backup(Il2CppObject* sourceFile,
+                                  Il2CppObject* destinationFile,
+                                  Il2CppObject* backupFileName);
+
+// File.Replace(sourceFile, destinationFile): the 2-argument overload -- the
+// same semantics with no backup file.
 int32_t icall_file_replace(Il2CppObject* sourceFile, Il2CppObject* destinationFile);
 
 // File.GetAttributes(path): the FileAttributes mask (net48 returns the

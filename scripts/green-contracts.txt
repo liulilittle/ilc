@@ -552,3 +552,11 @@ probe-thread135  # GREEN anchor: Thread unmapped surface
 probe-thread136  # GREEN anchor: Thread data slots
 probe-encoding137  # GREEN anchor: Encoding remaining surface (轮 137)
 probe-filestream138  # GREEN anchor: FileStream remaining surface (轮 138)
+
+# --- File.Replace semantics (net48 oracle-measured) ---
+# probe-filereplace140 pins the exact File.Replace contract: missing destination
+# throws FileNotFoundException (source survives), a non-null backup receives the
+# destination's old bytes, null paths throw ArgumentNullException. Was failing
+# because the probe assumed a missing destination is created; the oracle proved
+# otherwise and the runtime icall now matches (io.cpp icall_file_replace_backup).
+probe-filereplace140  # GREEN anchor: File.Replace net48 semantics (missing-dst throws, backup moves old bytes)

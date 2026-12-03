@@ -699,10 +699,14 @@ namespace Il2Cpp.Transpiler.Emit
                     return I("il2cpp::runtime::icall_task_noop", 0, false, false, true,
                         returnTypeName: "System.Void");
                 // batch 167: Task.Wait(int) / Wait(int,CancellationToken) /
-                // Wait(TimeSpan) / Wait() / Wait(CancellationToken) -- synchronous
-                // completion model: every task completes inside Start, so waiting
-                // returns immediately with success (true).
+                // Wait(TimeSpan) / Wait() / Wait(CancellationToken).
+                // Wait() (no arguments) appends a trailing zero so the icall's
+                // (Il2CppObject*, int32) signature is satisfied. ParamCount
+                // stays 0 for the no-arg form (the fold pops only the receiver).
                 case "Wait":
+                    if (count == 0)
+                        return I("il2cpp::runtime::icall_task_wait", 0, true, true, true,
+                            appendZero: true, returnTypeName: "System.Boolean");
                     return I("il2cpp::runtime::icall_task_wait", count, true, true, true,
                         new[] { "", count > 1 ? "i" : "" }, returnTypeName: "System.Boolean");
                 // batch 167: Task.WaitAll / WaitAny -- all/any tasks complete

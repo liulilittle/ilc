@@ -1,4 +1,4 @@
-﻿//------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
 // task.cpp -- System.Threading.Tasks minimal synchronous surface (batch
 // 155d + 156c): completed Task<T> (Task.FromResult) + the async state-machine
 // surface. The async builder rides as a Task: Create() makes an incomplete
@@ -19,6 +19,9 @@
 #include "il2cpp_runtime.h"
 #include "il2cpp_delegate_ext.h" // icall_multicast_invoke_r_void / _r (Run(Func<Task>))
 #include "threadpool.h" // il2cpp_threadpool_queue_work_item_delegate (Run(Action))
+
+#include <mutex> // std::mutex (the RunJobPack job table, cross-platform)
+#include <condition_variable> // std::condition_variable (Task.Wait completion signal)
 
 using il2cpp::Il2CppObject;
 
@@ -680,36 +683,195 @@ void icall_async_builder_await_unsupported(Il2CppObject* self)
         "state machine never suspends [Reference Source: net48 mscorlib System.Threading.Tasks.Task]");
 }
 
+// batch 167: Task.Run(Action) is defined after the job-table helpers below
+// (RunJobPack / RegisterRunJob / RunActionTrampoline live in the file's
+// anonymous namespace and must precede every entry point that uses them).
+
+// Task.Run(Func<Task>) -- net48 queues the delegate to the ThreadPool and
+// returns an INCOMPLETE outer task (oracle-measured: IsCompleted is False
+// immediately after the call, and the delegate's side effects are not yet
+// visible). The worker later invokes the delegate, stores the returned inner
+// task as the outer task's result and marks it completed. The outer task
+// carries an Il2CppTask* though the pool's work-item state slot is an
+// Il2CppObject*, so the original delegate travels through a small side table
+// keyed by the outer task (the task register is rooted for as long as the
+// table keeps it).
+namespace {
+
+// The pool's work-item state slot is an Il2CppObject*, so a queued Task.Run job
+// travels as a PACK. Its first two slots are GC reference slots (the delegate /
+// action and the outer task), registered as ONE root range so a compaction on
+// a pool worker rewrites them in place. The remaining members are the
+// completion signal Task.Wait() blocks on -- the runtime task object itself
+// stays a plain Il2CppTask (no extra fields, so its managed layout is
+// unchanged).
+struct RunJobPack
+{
+    Il2CppObject* entry;   // Action / Func<Task> delegate (GC-rooted, rewritten)
+    Il2CppObject* task;    // the outer Task`1 to complete (GC-rooted, rewritten)
+    bool           hasResult; // Func<Task> stores the inner task; Action does not
+    bool           done;   // set by the worker AFTER entry/task are final
+    std::mutex     lock;
+    std::condition_variable cv;
+};
+
+RunJobPack* g_runJobs[64];
+int32_t     g_runJobCount = 0;
+std::mutex  g_runJobTableLock; // table only (the per-pack lock guards completion)
+
+void DeliverRunJob(RunJobPack* pack)
+{
+    // Called on the pool worker: publish the completion under the pack lock so
+    // a racing Wait() observes a fully-written task, then wake waiters.
+    std::lock_guard<std::mutex> guard(pack->lock);
+    pack->done = true;
+    pack->cv.notify_all();
+}
+
+void RetireRunJob(RunJobPack* pack)
+{
+    std::lock_guard<std::mutex> guard(g_runJobTableLock);
+    for (int32_t i = 0; i < g_runJobCount; ++i)
+    {
+        if (g_runJobs[i] == pack)
+        {
+            il2cpp::il2cpp_gc_remove_root_range(reinterpret_cast<void**>(pack));
+            g_runJobs[i] = g_runJobs[--g_runJobCount];
+            g_runJobs[g_runJobCount] = nullptr;
+            break;
+        }
+    }
+}
+
+// Register a pack in the table and root its two managed slots. Returns false
+// when the table is full (the caller releases the pack).
+bool RegisterRunJob(RunJobPack* pack)
+{
+    std::lock_guard<std::mutex> guard(g_runJobTableLock);
+    if (g_runJobCount >= 64) return false;
+    g_runJobs[g_runJobCount++] = pack;
+    il2cpp::il2cpp_gc_add_root_range(reinterpret_cast<void**>(pack), 2);
+    return true;
+}
+
+// Block until the job that owns `task` has finished. A task with no live job
+// (already retired, or a FromResult task) is complete by definition.
+void WaitForRunJob(Il2CppObject* task)
+{
+    RunJobPack* pack = nullptr;
+    {
+        std::lock_guard<std::mutex> guard(g_runJobTableLock);
+        for (int32_t i = 0; i < g_runJobCount; ++i)
+        {
+            if (g_runJobs[i]->task == task) { pack = g_runJobs[i]; break; }
+        }
+    }
+    if (pack == nullptr) return;
+    std::unique_lock<std::mutex> lock(pack->lock);
+    pack->cv.wait(lock, [pack] { return pack->done; });
+}
+
+void RunActionTrampoline(Il2CppObject* state)
+{
+    RunJobPack* pack = reinterpret_cast<RunJobPack*>(state);
+    if (pack == nullptr) return;
+    // The Action delegate's methodPtr is the generated void(*)(Il2CppObject*)
+    // ABI (the same unwrap QueueUserWorkItem uses); it runs on this worker.
+    Il2CppDelegate* leaf = reinterpret_cast<Il2CppDelegate*>(pack->entry);
+    typedef void (*ActionFn)(Il2CppObject*);
+    typedef void (*ActionThisFn)(Il2CppObject*, Il2CppObject*);
+    if (leaf->target != nullptr)
+        reinterpret_cast<ActionThisFn>(leaf->methodPtr)(leaf->target, nullptr);
+    else
+        reinterpret_cast<ActionFn>(leaf->methodPtr)(nullptr);
+    auto* task = reinterpret_cast<il2cpp::Il2CppTask*>(pack->task);
+    task->isCompleted = 1;
+    DeliverRunJob(pack);
+    RetireRunJob(pack);
+    delete pack;
+}
+
+void RunFuncTaskTrampoline(Il2CppObject* state)
+{
+    RunJobPack* pack = reinterpret_cast<RunJobPack*>(state);
+    if (pack == nullptr) return;
+    Il2CppObject* inner = icall_multicast_invoke_r(pack->entry);
+    auto* task = reinterpret_cast<il2cpp::Il2CppTask*>(pack->task);
+    task->result = inner;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&task->result), inner);
+    task->isCompleted = 1;
+    DeliverRunJob(pack);
+    RetireRunJob(pack);
+    delete pack;
+}
+
+} // namespace
+
 // batch 167: Task.Run(Action) -- net48 queues the delegate to the ThreadPool
-// asynchronously and returns an INCOMPLETE task (Task.IsCompleted == False
-// until the queued item runs); the minimal runtime's fixed pool runs the
-// delegate on a worker thread, so the side effect becomes visible before the
-// caller reads it (matching net48's sync-over-async behavior).
+// and returns an INCOMPLETE task (Task.IsCompleted == False until the queued
+// item runs). The pool worker runs the delegate and marks the task completed
+// (but never sets a result); a Task.Wait() on it blocks until that happens.
 Il2CppObject* icall_task_run_action(Il2CppObject* action)
 {
     if (action == nullptr)
         il2cpp::il2cpp_throw_null_reference_exception(nullptr);
-    // Enqueue on the ThreadPool; the delegate runs on a pool worker, never on
-    // the caller's stack. NULL callback no-op is guarded above (action != null).
-    il2cpp_threadpool_queue_work_item_delegate(action, nullptr);
-    // Return an INCOMPLETE task carrying null (net48's Run(Action) task is
-    // incomplete until the queued item executes).
     EnsureTaskRegistered();
     auto* task = reinterpret_cast<il2cpp::Il2CppTask*>(
         il2cpp_object_new(&System_Threading_Tasks_Task_1_class));
     task->result = nullptr;
-    task->isCompleted = 0; // incomplete until the pool runs it
-    return reinterpret_cast<Il2CppObject*>(task);
+    task->isCompleted = 0; // incomplete until a pool worker runs the delegate
+    Il2CppObject* taskObj = reinterpret_cast<Il2CppObject*>(task);
+
+    RunJobPack* pack = new RunJobPack();
+    pack->entry = action;
+    pack->task = taskObj;
+    pack->hasResult = false;
+    pack->done = false;
+    if (!RegisterRunJob(pack))
+    {
+        delete pack;
+        il2cpp::il2cpp_throw_new("System.InvalidOperationException,System.SystemException,"
+                                 "System.Exception",
+                                 "Task.Run(Action): too many in-flight jobs.");
+        return taskObj;
+    }
+
+    // The Action delegate unwraps to the pool's void(*)(Il2CppObject*) callback
+    // form (the same shape QueueUserWorkItem uses); run it through the shared
+    // trampoline so Wait() can observe completion.
+    il2cpp_threadpool_queue_work_item(&RunActionTrampoline,
+                                      reinterpret_cast<Il2CppObject*>(pack));
+    return taskObj;
 }
 
-// batch 167: Task.Run(Func<Task>) -- run the delegate now, its result is a
-// Task; return a completed task carrying that inner task as the result.
 Il2CppObject* icall_task_run_func_task(Il2CppObject* func)
 {
     if (func == nullptr)
         il2cpp::il2cpp_throw_null_reference_exception(nullptr);
-    auto* inner = icall_multicast_invoke_r(func);
-    return icall_task_from_result_s(inner);
+    EnsureTaskRegistered();
+    auto* task = reinterpret_cast<il2cpp::Il2CppTask*>(
+        il2cpp_object_new(&System_Threading_Tasks_Task_1_class));
+    task->result = nullptr;
+    task->isCompleted = 0; // incomplete until a pool worker runs the delegate
+    Il2CppObject* taskObj = reinterpret_cast<Il2CppObject*>(task);
+
+    RunJobPack* pack = new RunJobPack();
+    pack->entry = func;
+    pack->task = taskObj;
+    pack->hasResult = true;
+    pack->done = false;
+    if (!RegisterRunJob(pack))
+    {
+        delete pack;
+        il2cpp::il2cpp_throw_new("System.InvalidOperationException,System.SystemException,"
+                                 "System.Exception",
+                                 "Task.Run(Func<Task>): too many in-flight jobs.");
+        return taskObj;
+    }
+
+    il2cpp_threadpool_queue_work_item(&RunFuncTaskTrampoline,
+                                      reinterpret_cast<Il2CppObject*>(pack));
+    return taskObj;
 }
 
 // batch 167: Task.Dispose() -- Task has no unmanaged resources; no-op.
@@ -750,14 +912,15 @@ int32_t  icall_task_get_is_canceled(Il2CppObject* self) { return 0; }  // false
 int32_t  icall_task_get_is_faulted(Il2CppObject* self) { return 0; }   // false
 int32_t  icall_task_get_status(Il2CppObject* self) { return 5; }       // RanToCompletion
 
-// batch 167: Task.Wait / WaitAll / WaitAny -- synchronous-completion model:
-// every awaited task completes inside Start, so waiting is a no-op that
-// returns the completed-task result (true for bool forms, 0 for WaitAny).
+// batch 167: Task.Wait / WaitAll / WaitAny. A Task.Run job's task completes on
+// a pool worker, so Wait() blocks until that completion signal fires (a task
+// with no live job is already complete). WaitAll/WaitAny keep the
+// synchronous model (from-result tasks are complete immediately).
 int32_t icall_task_wait(Il2CppObject* self, int32_t millisecondsTimeout)
 {
     if (self == nullptr)
         il2cpp::il2cpp_throw_null_reference_exception(nullptr);
-    // A completed task: wait returns immediately with success.
+    WaitForRunJob(self);
     return 1;  // true
 }
 int32_t icall_task_wait_all(Il2CppArray* tasks, int32_t millisecondsTimeout)
