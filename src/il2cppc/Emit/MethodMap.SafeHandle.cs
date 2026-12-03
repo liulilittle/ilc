@@ -45,6 +45,12 @@ public static partial class MethodRefResolver
                 throw new NotSupportedException(
                     $"LOUD whitelist (net48 has no such overload): SafeHandle.DangerousAddRef arity {count} -- net48 has only " +
                     "DangerousAddRef(ref bool success) [Reference Source runtime_interopservices_safehandle.cs:308]");
+            case "DangerousGetHandle":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_safehandle_dangerous_get_handle", 0, true, false, true);
+                throw new NotSupportedException(
+                    $"LOUD whitelist (net48 has no such overload): SafeHandle.DangerousGetHandle arity {count} -- net48 has only " +
+                    "DangerousGetHandle() [Reference Source runtime_interopservices_safehandle.cs:273]");
             case "DangerousRelease":
                 if (count == 0)
                     return I("il2cpp::runtime::icall_safehandle_dangerous_release", 0, false, false, true);
@@ -52,6 +58,23 @@ public static partial class MethodRefResolver
             case "SetHandleAsInvalid":
                 if (count == 0)
                     return I("il2cpp::runtime::icall_safehandle_set_handle_as_invalid", 0, false, false, true);
+                return null;
+            // get_IsClosed / get_IsInvalid -- the flat side table's closed bit.
+            case "get_IsClosed":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_safehandle_dangerous_is_closed", 0, true, false, true);
+                return null;
+            case "get_IsInvalid":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_safehandle_dangerous_is_invalid", 0, true, false, true);
+                return null;
+            // Close() / Dispose(): the minimal model has no ReleaseHandle
+            // subclass override, so both collapse to the same closed-marking
+            // transition as SetHandleAsInvalid (net48: Dispose calls Close).
+            case "Close":
+            case "Dispose":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_safehandle_close", 0, false, false, true);
                 return null;
             default: return null;
         }

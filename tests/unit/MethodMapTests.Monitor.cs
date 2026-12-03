@@ -231,13 +231,16 @@ public class MethodMapTestsMonitor
     }
 
     [Fact]
-    public void Resolve_Enter_NoArgs_FallsBackToGeneratedName()
+    public void Resolve_Enter_NoArgs_IsLoudWhitelist()
     {
-        // A zero-parameter Enter shape must NOT hit the lock mapping.
-        var resolved = ResolveMember(Synthesize("Enter", Sig(0x00)), "Enter");
+        // A zero-parameter Enter shape must NOT hit the lock mapping -- and it
+        // must not become a generated-name phantom either: System.Threading.
+        // Monitor is an internal ICALL owner with no AOT surface.
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("Enter", Sig(0x00)), "Enter"));
 
-        Assert.StartsWith("System_Threading_Monitor_Enter_", resolved.CppName);
-        Assert.Matches("^[A-Za-z_][A-Za-z0-9_]*$", resolved.CppName);
+        Assert.Contains("System.Threading.Monitor::Enter", ex.Message);
+        Assert.Contains("not wired in M5", ex.Message);
     }
 
     //--------------------------------------------------------------------------

@@ -2407,6 +2407,45 @@ void icall_decimal_ctor_5(Il2CppDecimal* out, int32_t lo, int32_t mid,
     }
 }
 
+// 轮 127: Decimal(int[] bits) -- net48 Decimal.cs:260-268. Measured on the
+// oracle: null -> ArgumentNullException; length != 4 / scale > 28 / reserved
+// flag bits -> ArgumentException; otherwise the image is the four words.
+void icall_decimal_ctor_bits(Il2CppDecimal* out, il2cpp::Il2CppObject* bits)
+{
+    if (bits == nullptr)
+    {
+        il2cpp::il2cpp_throw_new(
+            "System.ArgumentNullException,System.SystemException,System.Exception",
+            "Value cannot be null.");
+        return;
+    }
+    auto* arr = reinterpret_cast<il2cpp::Il2CppArray*>(bits);
+    if (arr->length != 4)
+    {
+        il2cpp::il2cpp_throw_new(
+            "System.ArgumentException,System.SystemException,System.Exception",
+            "Specified argument was out of the range of valid values.");
+        return;
+    }
+    int32_t* w = reinterpret_cast<int32_t*>(arr->data);
+    const int32_t flags = w[3];
+    if (!il2cpp_decimal_is_valid_flags(flags))
+    {
+        il2cpp::il2cpp_throw_new(
+            "System.ArgumentException,System.SystemException,System.Exception",
+            "Specified argument was out of the range of valid values.");
+        return;
+    }
+    // net48 normalizes a sign-only word (0x80000000) to flags 0: the oracle
+    // renders new decimal(new int[]{0,0,0,int.MinValue}) as "0", not "-0"
+    // (Decimal.cs's ToString prints the sign only for a non-zero mantissa).
+    const bool negative = (flags & kDecimalSignMask) != 0
+                          && (w[0] != 0 || w[1] != 0 || w[2] != 0);
+    out->lo64 = (uint32_t)w[0] | ((uint64_t)(uint32_t)w[1] << 32);
+    out->hi32 = (uint32_t)w[2];
+    out->flags = (flags & kDecimalScaleMask) | (negative ? kDecimalSignMask : 0);
+}
+
 int32_t icall_decimal_to_int32(const Il2CppDecimal* d)
 {
     DecCalc v;

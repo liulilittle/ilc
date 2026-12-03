@@ -292,4 +292,32 @@ Il2CppDateTime icall_convert_to_datetime_object(Il2CppObject* value);
 Il2CppDateTime icall_convert_to_datetime_cast();
 bool icall_convert_is_dbnull(Il2CppObject* value);
 
+//------------------------------------------------------------------------------
+// changetype (轮 133): System.Convert.ChangeType -- the four overloads.
+//
+// MEASURED net48 contract (probe cv2/cv3 on .NET Framework 4.8):
+//   * ChangeType(value, Type) / (value, Type, IFormatProvider) /
+//     (value, TypeCode) / (value, TypeCode, IFormatProvider).
+//   * A nullptr 'type' / 'typeName' -> ArgumentNullException.
+//   * A nullptr VALUE converts to null only for the STRING / OBJECT targets
+//     (net48 returns null); every other target -> InvalidCastException.
+//   * Unparseable text -> FormatException ("abc" -> int).
+//   * A target with no conversion -> InvalidCastException (e.g. -> DateTime,
+//     TypeCode.Empty, TypeCode.DBNull).
+//   * TypeCode.Object is the IDENTITY conversion (the value passes through).
+//   * Numeric narrowing out of range -> OverflowException (300 -> byte,
+//     -1 -> uint).
+//   * Numeric widening / cross-family conversions follow the numeric rules
+//     (double -> int TRUNCATES? no: ChangeType ROUNDS -- measured
+//     ChangeType(42.9, int) == 43).
+//
+// The runtime models a System.Type VALUE as its FULL-NAME string (the
+// transpiler's typeof fold), so the Type-taking overload receives a managed
+// string; the TypeCode-taking overload receives the raw int32 enum value.
+// The IFormatProvider argument is accepted and IGNORED (the runtime pins the
+// invariant numeric formats) -- a documented deviation.
+//------------------------------------------------------------------------------
+Il2CppObject* icall_convert_change_type(Il2CppObject* value, Il2CppObject* typeName);
+Il2CppObject* icall_convert_change_type_code(Il2CppObject* value, int32_t typeCode);
+
 }} // namespace il2cpp::runtime

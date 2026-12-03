@@ -80,6 +80,14 @@ public static partial class MethodRefResolver
                     // 2-arg overload (monitor.h:124; A2). -1 blocks until
                     // acquired, 0 polls once, < -1 throws AORE in runtime.
                     ? I("il2cpp::runtime::il2cpp_monitor_try_enter", 2, true, false, false, new[] { "", "i" })
+                    : ps.Length == 3 && ps[0] == 0x1C && ps[1] == 0x11 && ps[2] == 0x02
+                    // 轮 111: TryEnter(object, TimeSpan, ref bool lockTaken)
+                    // -- the net48 TimeSpan form (monitor.h). MUST precede the
+                    // int-timeout arm below: TimeSpan also encodes as 0x11,
+                    // so the int arm's `ps[1] is 0x08 or 0x11` would swallow
+                    // it and hand the tick count to an int32_t* flag slot.
+                    ? I("il2cpp::runtime::il2cpp_monitor_try_enter_timespan", 3, false, false, false,
+                        new[] { "", "ts_ticks", "" })
                     : ps.Length == 3 && ps[0] == 0x1C && ps[1] == 0x08 && ps[2] == 0x02
                     // parity-T8: TryEnter(object, timeoutMs, ref bool
                     // lockTaken) -- the landed 3-arg overload (monitor.h:133).
@@ -87,6 +95,13 @@ public static partial class MethodRefResolver
                     // net48 is VOID (the result rides the flag -- the runtime
                     // bool return is dropped, the 2-arg ref-bool precedent).
                     ? I("il2cpp::runtime::il2cpp_monitor_try_enter", 3, false, false, false, new[] { "", "i", "" })
+                    : null;
+            case "IsEntered":
+                // 轮 111: Monitor.IsEntered(object) -- true when the CALLING
+                // thread owns the monitor (net48 probe: false on a free or
+                // other-thread-held monitor; null -> ArgumentNullException).
+                return ps.Length == 1 && ps[0] == 0x1C
+                    ? I("il2cpp::runtime::il2cpp_monitor_is_entered", 1, true, false, false, new[] { "" })
                     : null;
             case "Pulse":
             case "PulseAll":
@@ -119,6 +134,13 @@ public static partial class MethodRefResolver
                     // contexts are modeled, so the flag is an observably exact
                     // no-op; the bool slot rides the int32 carrier ("i").
                     ? I("il2cpp::runtime::il2cpp_monitor_wait_exit", 3, true, false, false, new[] { "", "i", "i" })
+                    : ps.Length == 3 && ps[0] == 0x1C && ps[1] == 0x11 && ps[2] == 0x02
+                    // 轮 111: Wait(object, TimeSpan, bool exitContext) -- the
+                    // net48 TimeSpan form. The TimeSpan rides raw ticks
+                    // ("ts_ticks"); exitContext is an exact no-op (no sync
+                    // contexts are modeled, the wait_exit precedent).
+                    ? I("il2cpp::runtime::il2cpp_monitor_wait_timespan_exit", 3, true, false, false,
+                        new[] { "", "ts_ticks", "i" })
                     : null;
             default: return null;
         }

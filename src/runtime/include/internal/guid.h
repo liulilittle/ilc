@@ -108,6 +108,37 @@ void il2cpp_guid_parse_strict(Il2CppString* s, uint8_t bytes[16]);
 // precedent).
 void il2cpp_guid_ctor_bytes(uint8_t bytes[16], Il2CppArray* b);
 
+// Guid(int32 a, int16 b, int16 c, byte[] d) -- the net48 4-argument ctor
+// (guid.cs:115). 'd' must hold EXACTLY 8 bytes (net48 probe: null ->
+// ArgumentNullException with ParamName "d"; any other length ->
+// ArgumentException with NO ParamName and the message "GUID 的字节数组长度必
+// 须正好为 8 字节。"). The first three components take the low 8/8/8 bits of
+// each int32 slot; the array bytes are copied verbatim into bytes[8..15].
+void il2cpp_guid_ctor_components8(uint8_t bytes[16],
+                                  int32_t a, int32_t b, int32_t c,
+                                  Il2CppArray* d);
+
+// Guid.ParseExact(input, format) / Guid.TryParseExact(input, format, out g)
+// (net48 guid.cs:1207/1431). The format is a SINGLE character, case
+// insensitive: 'D' (36-char dashed), 'N' (32 hex), 'B' ("{D}"), 'P' ("(D)")
+// and 'X' (the {0x..,0x..,0x..,{0x..}} form). The input is TRIMMED of
+// char.IsWhiteSpace edges for every format EXCEPT 'X', where net48 removes
+// EVERY whitespace code unit from the whole string before matching (probe:
+// "{ 0x00112233 , 0x4455 , ... }" succeeds; the D/N/B/P forms reject any
+// interior whitespace). The X fields: Data1 is a hex value that must fit
+// 32 bits (a 9-digit value above 0xFFFFFFFF is FormatException); Data2/Data3
+// are truncated to their low 16 bits (net48 probe: 0x12345 -> 0x2345);
+// Data4 bytes must each fit 8 bits (0x100 is FormatException). The "0x"
+// prefix is required on every field and is case-insensitive.
+// il2cpp_guid_try_parse_exact returns false on every failure (the out slot is
+// left untouched -- verify-then-mutate). il2cpp_guid_parse_exact_strict is
+// the throwing sibling: a null input or null format throws
+// ArgumentNullException ("input" / "format"), any other failure throws
+// FormatException.
+bool il2cpp_guid_try_parse_exact(Il2CppString* input, Il2CppString* format, uint8_t bytes[16]);
+void il2cpp_guid_parse_exact_strict(Il2CppString* input, Il2CppString* format, uint8_t bytes[16]);
+
+
 // new Guid(string): the managed ctor is Guid.Parse (strict); this wrapper
 // puts the 16-byte output slot FIRST to match the transpiler's in-place
 // value-type ctor call shape `il2cpp_guid_ctor_string(slot, string)`.

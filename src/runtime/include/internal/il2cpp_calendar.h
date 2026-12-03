@@ -106,4 +106,13 @@ Il2CppDateTime icall_calendar_to_datetime(Il2CppObject* self, int32_t year, int3
                                           int32_t day, int32_t hour, int32_t minute,
                                           int32_t second, int32_t millisecond);
 
+// ToDateTime(year, month, day, hour, minute, second, millisecond, era):
+// net48's ERA overload. era must be one of the calendar's Eras; the only model
+// here is GregorianCalendar whose Eras == [1] (AD), so an out-of-range era
+// throws ArgumentOutOfRangeException("era") exactly like net48. The era value
+// is not a component of the civil composition, so it is validated then dropped.
+Il2CppDateTime icall_calendar_to_datetime_era(Il2CppObject* self, int32_t year, int32_t month,
+                                              int32_t day, int32_t hour, int32_t minute,
+                                              int32_t second, int32_t millisecond, int32_t era);
+
 }} // namespace il2cpp::runtime

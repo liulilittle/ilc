@@ -857,6 +857,46 @@ public static partial class MethodRefResolver
                 if (i4Receiver)
                     return I("il2cpp::il2cpp_list_i4_remove_range", 2, false, false, true, new[] { "", "i", "i" });
                 return I("il2cpp::il2cpp_list_obj_remove_range", 2, false, false, true, new[] { "", "i", "i" });
+            case "TrimExcess":
+                // void TrimExcess(): shrink the items array to Count when
+                // Count < Capacity * 0.9 (net48 integer form). T-free.
+                if (count != 0) return Loud();
+                if (i4Receiver)
+                    return I("il2cpp::il2cpp_list_i4_trim_excess", 0, false, false, true);
+                return I("il2cpp::il2cpp_list_obj_trim_excess", 0, false, false, true);
+            case "AsReadOnly":
+                // ReadOnlyCollection<T> AsReadOnly(): a VIEW over THIS list
+                // (net48 wraps the List<T> itself). T-free; the result tracks
+                // the ReadOnlyCollection`1 pseudo-type.
+                if (count != 0) return Loud();
+                if (i4Receiver)
+                    return I("il2cpp::il2cpp_list_i4_as_readonly", 0, true, true, true,
+                        returnTypeName: "System.Collections.ObjectModel.ReadOnlyCollection`1");
+                return I("il2cpp::il2cpp_list_obj_as_readonly", 0, true, true, true,
+                    returnTypeName: "System.Collections.ObjectModel.ReadOnlyCollection`1");
+            case "ConvertAll":
+                // List<TOutput> ConvertAll<TOutput>(Converter<T,TOutput>):
+                // a NEW list whose element i is converter(element i). The
+                // generic argument selects the result storage -- int32 rides
+                // the listi4 domain, a managed reference rides listobj.
+                if (count != 1 || ps.Length != 1 || (ps[0] != 0x13 && ps[0] != 0x15)) return Loud();
+                if (genArgs is not { Length: >= 1 }) return Loud();
+                var outByte = genArgs[0];
+                var outIsInt32 = outByte == 0x08;
+                var outIsRef = outByte is 0x0E or 0x12 or 0x13 or 0x15 or 0x1C or 0x1D or 0x1E or 0x14 or 0x1B;
+                if (!outIsInt32 && !outIsRef) return Loud();
+                if (i4Receiver)
+                    return I("il2cpp::il2cpp_list_i4_convert_all", 1, true, true, true,
+                        new[] { "", "" },
+                        returnTypeName: outIsInt32
+                            ? "System.Collections.Generic.List`1_int"
+                            : "System.Collections.Generic.List`1_object",
+                        appendLiterals: new[] { outIsInt32 ? "0" : "1" });
+                if (!outIsRef) return Loud();
+                return I("il2cpp::il2cpp_list_obj_convert_all", 1, true, true, true,
+                    new[] { "", "" },
+                    returnTypeName: "System.Collections.Generic.List`1_object",
+                    appendLiterals: new[] { "1" });
             case "GetRange":
                 // List<T> GetRange(int32 index, int32 count): a NEW list; the
                 // result tracks the SAME instantiation so the downstream
@@ -1337,10 +1377,58 @@ public static partial class MethodRefResolver
             return isObj
                 ? I("il2cpp::il2cpp_list_obj_get_item", 1, true, true, true, new[] { "", "i" }, returnTypeName: objElemType)
                 : I("il2cpp::il2cpp_list_i4_get_item", 1, true, false, true, new[] { "", "i" });
+        if (owner == "System.Collections.Generic.IList`1" && name == "set_Item" && count == 2)
+            return isObj
+                ? I("il2cpp::il2cpp_list_obj_set_item", 2, false, false, true, new[] { "", "i", "" }, returnTypeName: objElemType)
+                : I("il2cpp::il2cpp_list_i4_set_item", 2, false, false, true, new[] { "", "i", "i" });
+        if (owner == "System.Collections.Generic.IList`1" && name == "Add" && count == 1)
+            return isObj
+                ? I("il2cpp::il2cpp_list_obj_add", 1, false, false, true, new[] { "", "" }, returnTypeName: objElemType)
+                : I("il2cpp::il2cpp_list_i4_add", 1, false, false, true, new[] { "", "i" });
+        if (owner == "System.Collections.Generic.IList`1" && name == "Contains" && count == 1)
+            return isObj
+                ? I("il2cpp::il2cpp_list_obj_contains", 1, true, false, true, new[] { "", "" })
+                : I("il2cpp::il2cpp_list_i4_contains", 1, true, false, true, new[] { "", "i" });
+        if (owner == "System.Collections.Generic.IList`1" && name == "IndexOf" && count == 1)
+            return isObj
+                ? I("il2cpp::il2cpp_list_obj_index_of", 1, true, false, true, new[] { "", "" })
+                : I("il2cpp::il2cpp_list_i4_index_of", 1, true, false, true, new[] { "", "i" });
+        if (owner == "System.Collections.Generic.IList`1" && name == "Insert" && count == 2)
+            return isObj
+                ? I("il2cpp::il2cpp_list_obj_insert", 2, false, false, true, new[] { "", "i", "" })
+                : I("il2cpp::il2cpp_list_i4_insert", 2, false, false, true, new[] { "", "i", "i" });
+        if (owner == "System.Collections.Generic.IList`1" && name == "Remove" && count == 1)
+            return isObj
+                ? I("il2cpp::il2cpp_list_obj_remove", 1, true, false, true, new[] { "", "" })
+                : I("il2cpp::il2cpp_list_i4_remove", 1, true, false, true, new[] { "", "i" });
+        if (owner == "System.Collections.Generic.IList`1" && name == "RemoveAt" && count == 1)
+            return isObj
+                ? I("il2cpp::il2cpp_list_obj_remove_at", 1, false, false, true, new[] { "", "i" })
+                : I("il2cpp::il2cpp_list_i4_remove_at", 1, false, false, true, new[] { "", "i" });
+        if (owner == "System.Collections.Generic.IList`1" && name == "CopyTo" && count == 2)
+            return isObj
+                ? I("il2cpp::il2cpp_list_obj_copy_to", 2, false, false, true, new[] { "", "", "i" })
+                : I("il2cpp::il2cpp_list_i4_copy_to", 2, false, false, true, new[] { "", "", "i" });
         if (owner == "System.Collections.Generic.ICollection`1" && name == "get_Count" && count == 0)
             return isObj
                 ? I("il2cpp::il2cpp_list_obj_get_count", 0, true, false, true)
                 : I("il2cpp::il2cpp_list_i4_get_count", 0, true, false, true);
+        if (owner == "System.Collections.Generic.ICollection`1" && name == "Add" && count == 1)
+            return isObj
+                ? I("il2cpp::il2cpp_list_obj_add", 1, false, false, true, new[] { "", "" }, returnTypeName: objElemType)
+                : I("il2cpp::il2cpp_list_i4_add", 1, false, false, true, new[] { "", "i" });
+        if (owner == "System.Collections.Generic.ICollection`1" && name == "Contains" && count == 1)
+            return isObj
+                ? I("il2cpp::il2cpp_list_obj_contains", 1, true, false, true, new[] { "", "" })
+                : I("il2cpp::il2cpp_list_i4_contains", 1, true, false, true, new[] { "", "i" });
+        if (owner == "System.Collections.Generic.ICollection`1" && name == "Remove" && count == 1)
+            return isObj
+                ? I("il2cpp::il2cpp_list_obj_remove", 1, true, false, true, new[] { "", "" })
+                : I("il2cpp::il2cpp_list_i4_remove", 1, true, false, true, new[] { "", "i" });
+        if (owner == "System.Collections.Generic.ICollection`1" && name == "Clear" && count == 0)
+            return isObj
+                ? I("il2cpp::il2cpp_list_obj_clear", 0, false, false, true)
+                : I("il2cpp::il2cpp_list_i4_clear", 0, false, false, true);
         return null;
     }
 }

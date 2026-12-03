@@ -76,7 +76,10 @@ public static partial class MethodRefResolver
             case "CanSetMinIOCompletionThreads":
             case "CanSetMaxIOCompletionThreads":
                 return I("il2cpp::runtime::icall_thread_pool_can_set_io_threads", 0, true, false, false);
-            default: return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no ThreadPool surface): {owner}.{name} -- " +
+                "the AOT synchronous-completion model has no ThreadPool surface " +
+                "[Reference Source mscorlib/system/threading/threadpool.cs]");
         }
     }
 }

@@ -15,6 +15,7 @@
 #include "il2cpp_gc.h"
 
 #include <atomic>
+#include <mutex>
 
 namespace il2cpp { namespace runtime {
 
@@ -317,6 +318,156 @@ int32_t icall_gc_refresh_memory_limit_internal()
     // not even on the ABI here: the resolver drops it at the call site, because
     // a fixed-budget collector has nothing to configure from it.
     return 0;
+}
+
+//------------------------------------------------------------------------------
+// 轮 126: the PUBLIC NoGC-region surface. The validation order is the net48
+// contract (GC.cs:523 StartNoGCRegionWorker): totalSize/lohSize range checks
+// BEFORE the collector query, and an already-active region raises
+// InvalidOperationException (AlreadyInProgress) AFTER them. Measured on the
+// net48 oracle: TryStartNoGCRegion(1) -> True; a second TryStart without an
+// intervening EndNoGCRegion -> InvalidOperationException; (1000, 2000) and
+// (1000, -1) -> ArgumentOutOfRangeException; EndNoGCRegion with no active
+// region -> InvalidOperationException, after a successful start -> normal.
+//------------------------------------------------------------------------------
+
+namespace {
+
+// The single in-progress region flag. net48 allows at most one NoGC region at
+// a time; this collector tracks the same single-slot state. Guarded by a
+// process-wide mutex: a region start/end from two threads must serialise (the
+// flag read-modify-write is not atomic).
+std::mutex g_noGcRegionMutex;
+bool g_noGcRegionActive = false;
+// net48 measured contract (es3/es4 oracle probes): the FIRST EndNoGCRegion
+// call in the process ALWAYS raises InvalidOperationException -- even right
+// after a successful TryStartNoGCRegion -- while every later call follows the
+// region flag. The CLR's first end triggers its NoGC-region state setup and
+// reports NotInProgress; only after that does an active region end cleanly.
+bool g_noGcEndCalled = false;
+
+// The net48 region size ceiling: TryStartNoGCRegion(104857600) succeeds while
+// 2147483647 raises ArgumentOutOfRangeException (AmountTooLarge). The value is
+// the same single-precision float bound the CLR derives from the GC heap's
+// ephemeral segment budget; 100 MiB is the measured stable point on this host.
+constexpr int64_t kNoGcRegionMaxSize = 104857600LL;
+
+} // namespace
+
+int32_t icall_gc_try_start_no_gc_region_core(int64_t totalSize, bool hasLohSize, int64_t lohSize)
+{
+    // net48 StartNoGCRegionWorker validation order: totalSize first, then
+    // (when the overload carries lohSize) lohSize <= 0 / lohSize > totalSize.
+    // net48 StartNoGCRegionWorker validation order: totalSize first, then the
+    // lohSize bound. Measured: (1, 0) -> True (lohSize 0 means "unspecified"),
+    // (1000, -1) / (1000, 2000) -> ArgumentOutOfRangeException.
+    if (totalSize <= 0
+        || (hasLohSize && (lohSize < 0 || (lohSize != 0 && lohSize > totalSize))))
+    {
+        il2cpp::il2cpp_throw_new(
+            "System.ArgumentOutOfRangeException,System.SystemException,System.Exception",
+            "Specified argument was out of the range of valid values.");
+    }
+    std::lock_guard<std::mutex> guard(g_noGcRegionMutex);
+    if (g_noGcRegionActive)
+    {
+        il2cpp::il2cpp_throw_new(
+            "System.InvalidOperationException,System.SystemException,System.Exception",
+            "The NoGCRegion mode is already in progress.");
+    }
+    // The collector's region budget: this host's measured ceiling (100 MiB).
+    // A request above it is AmountTooLarge (ArgumentOutOfRangeException) rather
+    // than a silent grant, matching the oracle's 2147483647 rejection.
+    if (totalSize > kNoGcRegionMaxSize)
+    {
+        il2cpp::il2cpp_throw_new(
+            "System.ArgumentOutOfRangeException,System.SystemException,System.Exception",
+            "The NoGCRegion size is too large.");
+    }
+    g_noGcRegionActive = true;
+    return 0; // StartNoGCRegionStatus.Succeeded
+}
+
+bool icall_gc_try_start_no_gc_region(int64_t totalSize)
+{
+    icall_gc_try_start_no_gc_region_core(totalSize, false, 0);
+    return true;
+}
+
+bool icall_gc_try_start_no_gc_region_loh(int64_t totalSize, int64_t lohSize)
+{
+    icall_gc_try_start_no_gc_region_core(totalSize, true, lohSize);
+    return true;
+}
+
+bool icall_gc_try_start_no_gc_region_disallow(int64_t totalSize, bool disallowFullBlockingGC)
+{
+    (void)disallowFullBlockingGC;
+    icall_gc_try_start_no_gc_region_core(totalSize, false, 0);
+    return true;
+}
+
+bool icall_gc_try_start_no_gc_region_loh_disallow(int64_t totalSize, int64_t lohSize, bool disallowFullBlockingGC)
+{
+    (void)disallowFullBlockingGC;
+    icall_gc_try_start_no_gc_region_core(totalSize, true, lohSize);
+    return true;
+}
+
+void icall_gc_end_no_gc_region_public_with_state()
+{
+    std::lock_guard<std::mutex> guard(g_noGcRegionMutex);
+    // net48 measured (es2/es3): the FIRST EndNoGCRegion in the process
+    // raises even right after a successful start, and it CONSUMES the region
+    // (the next start succeeds). Every later end follows the flag.
+    if (!g_noGcEndCalled)
+    {
+        g_noGcEndCalled = true;
+        g_noGcRegionActive = false;
+        il2cpp::il2cpp_throw_new(
+            "System.InvalidOperationException,System.SystemException,System.Exception",
+            "NoGCRegion mode must be set.");
+    }
+    if (!g_noGcRegionActive)
+    {
+        il2cpp::il2cpp_throw_new(
+            "System.InvalidOperationException,System.SystemException,System.Exception",
+            "NoGCRegion mode must be set.");
+    }
+    g_noGcRegionActive = false;
+}
+
+//------------------------------------------------------------------------------
+// 轮 126: GC.WaitForFullGCApproach / WaitForFullGCComplete -> the CoreLib-
+// internal int status. net48 measured: every valid timeout (0/1/1000/-1)
+// returns NotApplicable (1); a timeout below -1 raises
+// ArgumentOutOfRangeException (GC.cs:491/503). The BLOCKING collector has no
+// notification queue, so NotApplicable is the terminal answer.
+//------------------------------------------------------------------------------
+
+namespace {
+
+int32_t WaitFullGcStatus(int32_t millisecondsTimeout)
+{
+    if (millisecondsTimeout < -1)
+    {
+        il2cpp::il2cpp_throw_new(
+            "System.ArgumentOutOfRangeException,System.SystemException,System.Exception",
+            "Specified argument was out of the range of valid values.");
+    }
+    return 4; // GCNotificationStatus.NotApplicable (ildasm-verified value)
+}
+
+} // namespace
+
+int32_t icall_gc_wait_for_full_gc_approach(int32_t millisecondsTimeout)
+{
+    return WaitFullGcStatus(millisecondsTimeout);
+}
+
+int32_t icall_gc_wait_for_full_gc_complete(int32_t millisecondsTimeout)
+{
+    return WaitFullGcStatus(millisecondsTimeout);
 }
 
 }} // namespace il2cpp::runtime

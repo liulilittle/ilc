@@ -240,16 +240,19 @@ public class MethodMapTestsInterlocked
     }
 
     [Fact]
-    public void Resolve_UnknownMember_FallsThroughToGeneratedName()
+    public void Resolve_UnknownMember_IsLoudWhitelist()
     {
-        // No map branch matches a 1-arity CompareExchange -- falls through to
-        // the generated-name path (a by-value CompareExchange(int,int,int)
-        // blob would now MATCH the ref-int branch: ps carries the BYREF
-        // element byte, indistinguishable from a by-value int param -- the
-        // emitter distinguishes them by the ldloca expression shape instead).
-        var resolved = ResolveMember(Synthesize("CompareExchange", Sig(1, 0x08, 0x08)), "CompareExchange");
+        // No map branch matches an arity-1 CompareExchange (a by-value
+        // CompareExchange(int,int,int) blob would MATCH the ref-int branch: ps
+        // carries the BYREF element byte, indistinguishable from a by-value int
+        // param -- the emitter distinguishes them by the ldloca expression
+        // shape instead). System.Threading.Interlocked is an internal ICALL
+        // owner, so a miss is LOUD, never a generated-name phantom.
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("CompareExchange", Sig(1, 0x08, 0x08)), "CompareExchange"));
 
-        Assert.StartsWith("System_Threading_Interlocked_CompareExchange_", resolved.CppName);
+        Assert.Contains("System.Threading.Interlocked::CompareExchange", ex.Message);
+        Assert.Contains("not wired in M5", ex.Message);
     }
 
     //--------------------------------------------------------------------------

@@ -155,7 +155,10 @@ public static partial class MethodRefResolver
                     case "get_NegativeInfinitySymbol":
                         return I("il2cpp::runtime::il2cpp_number_format_negative_infinity_symbol", 0, true, true, true,
                             new[] { "" }, returnTypeName: "System.String");
-                    default: return null;
+                    default: throw new NotSupportedException(
+                        $"LOUD whitelist (batch 167 sync-completion model has no NumberFormatInfo surface): " +
+                        $"System.Globalization.NumberFormatInfo.{name} -- " +
+                        "non-model-expressable owner, reject at transpile time [Reference Source mscorlib/system/globalization/numberformatinfo.cs]");
                 }
             case "System.Globalization.TextInfo":
                 switch (name)
@@ -167,9 +170,15 @@ public static partial class MethodRefResolver
                         return I("il2cpp::runtime::icall_string_to_lower", 1, true, true, true, new[] { "drop", "" });
                     case "ToUpper":
                         return I("il2cpp::runtime::icall_string_to_upper", 1, true, true, true, new[] { "drop", "" });
-                    default: return null;
+                    default: throw new NotSupportedException(
+                        $"LOUD whitelist (no TextInfo surface): {owner}.{name} -- " +
+                        "the AOT synchronous-completion model has no TextInfo surface " +
+                        "[Reference Source mscorlib/system/globalization/textinfo.cs]");
                 }
-            default: return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no NumberFormat surface): {owner}.{name} -- " +
+                "the AOT synchronous-completion model has no NumberFormat surface " +
+                "[Reference Source mscorlib/system/globalization/numberformatinfo.cs]");
         }
     }
 

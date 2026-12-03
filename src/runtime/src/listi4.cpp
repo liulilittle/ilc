@@ -32,6 +32,8 @@
 //------------------------------------------------------------------------------
 
 #include "listi4.h"
+#include "listobj.h"    // ConvertAll reference-result domain (List<TOut> with a managed element)
+#include "readonlycollection.h" // AsReadOnly -> the List-wrapping view
 
 #include "il2cpp_boxing_ext.h" // runtime::icall_unbox_int32 (boxed sources)
 #include "il2cpp_delegate.h"
@@ -293,6 +295,28 @@ int32_t InvokeCmpI4(Il2CppDelegate* d, int32_t a, int32_t b)
     return d->target != nullptr
         ? reinterpret_cast<CmpI4ThisFn>(d->methodPtr)(d->target, a, b)
         : reinterpret_cast<CmpI4Fn>(d->methodPtr)(a, b);
+}
+
+// ConvertAll<TOutput> converter ABIs: Converter<int,TOutput> returns either an
+// int32 (TOutput == int32) or a managed reference (TOutput is a reference
+// type). Same single-cast methodPtr convention as InvokePredI4.
+typedef int32_t (*ConvI4I4Fn)(int32_t);
+typedef int32_t (*ConvI4I4ThisFn)(Il2CppObject*, int32_t);
+typedef Il2CppObject* (*ConvI4RefFn)(int32_t);
+typedef Il2CppObject* (*ConvI4RefThisFn)(Il2CppObject*, int32_t);
+
+int32_t InvokeConvI4I4(Il2CppDelegate* d, int32_t v)
+{
+    return d->target != nullptr
+        ? reinterpret_cast<ConvI4I4ThisFn>(d->methodPtr)(d->target, v)
+        : reinterpret_cast<ConvI4I4Fn>(d->methodPtr)(v);
+}
+
+Il2CppObject* InvokeConvI4Ref(Il2CppDelegate* d, int32_t v)
+{
+    return d->target != nullptr
+        ? reinterpret_cast<ConvI4RefThisFn>(d->methodPtr)(d->target, v)
+        : reinterpret_cast<ConvI4RefFn>(d->methodPtr)(v);
 }
 
 // RequireListCallback -- the single-cast delegate validation (the arrayext2.cpp
@@ -1365,6 +1389,90 @@ Il2CppObject* il2cpp_list_i4_find_all(Il2CppObject* self, Il2CppObject* match)
         }
     }
     dst->count = wi;
+    return result;
+}
+
+void il2cpp_list_i4_trim_excess(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    RootScope scope;
+    scope.Add(reinterpret_cast<void**>(&self));
+    Il2CppListI4* list = AsList(self);
+    const int32_t count = list->count;
+    const int32_t capacity = list->items != nullptr ? list->items->length : 0;
+    // net48 TrimExcess: shrink only when count < capacity * 0.9 (integer
+    // form count * 10 < capacity * 9; probed at cap 10 n 8/9, cap 1000 n
+    // 899/900). An equal capacity is a no-op.
+    if (capacity == 0 || count * 10 >= capacity * 9 || count == capacity)
+    {
+        return;
+    }
+    Il2CppArray* fresh = AllocItems(count);
+    list = AsList(self); // re-derive after the (possibly collecting) allocation
+    if (count > 0 && list->items != nullptr)
+    {
+        std::memcpy(fresh->data, Slots(list),
+                    static_cast<size_t>(count) * sizeof(int32_t));
+    }
+    il2cpp_write_barrier(reinterpret_cast<void**>(&list->items),
+                         reinterpret_cast<Il2CppObject*>(fresh));
+    list->items = fresh;
+}
+
+Il2CppObject* il2cpp_list_i4_as_readonly(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return il2cpp_readonlycollection_create_list(self);
+}
+
+Il2CppObject* il2cpp_list_i4_convert_all(Il2CppObject* self, Il2CppObject* converter, int32_t outKind)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppDelegate* d = RequireListCallback(converter, "converter");
+    RootScope scope;
+    scope.Add(reinterpret_cast<void**>(&self));
+    scope.Add(reinterpret_cast<void**>(&d));
+    Il2CppListI4* list = AsList(self);
+    const int32_t n = list->count;
+    Il2CppObject* result;
+    if (outKind == 0)
+    {
+        result = il2cpp_object_new(&g_listI4Class);
+        il2cpp_list_i4_create_with_capacity(result, n);
+    }
+    else if (outKind == 1)
+    {
+        // A reference-element result rides the listobj domain; the converter's
+        // managed reference is stored directly (the list_obj_add barrier).
+        result = il2cpp_list_obj_create_with_capacity(n);
+    }
+    else
+    {
+        il2cpp_throw_not_supported_exception(
+            "ConvertAll: the result element family has no List storage.");
+    }
+    scope.Add(reinterpret_cast<void**>(&result));
+    if (outKind == 0)
+    {
+        Il2CppListI4* dst = AsList(result);
+        int32_t* out = Slots(dst);
+        const int32_t* src = list->items != nullptr ? Slots(list) : nullptr;
+        for (int32_t i = 0; i < n; ++i)
+        {
+            const int32_t v = src != nullptr ? src[i] : 0;
+            out[i] = InvokeConvI4I4(d, v);
+        }
+        dst = AsList(result);
+        dst->count = n;
+        return result;
+    }
+    const int32_t* src = list->items != nullptr ? Slots(list) : nullptr;
+    for (int32_t i = 0; i < n; ++i)
+    {
+        const int32_t v = src != nullptr ? src[i] : 0;
+        Il2CppObject* r = InvokeConvI4Ref(d, v);
+        il2cpp_list_obj_add(result, r);
+    }
     return result;
 }
 

@@ -132,5 +132,50 @@ Il2CppObject* icall_async_builder_get_task(Il2CppObject* self);
 // completed). Loud NotSupportedException if a real suspension is reached.
 void icall_async_builder_await_unsupported(Il2CppObject* self);
 
+// batch 167: Task.Dispose() -- no-op (Task has no unmanaged resources).
+void icall_task_noop();
+// batch 167: Task.get_CompletedTask() -- returns a cached completed task
+// (singleton, net48: Task.CompletedTask).
+Il2CppObject* icall_task_get_completed_task();
+
+// batch 167: Task instance property getters (synchronous-completion model).
+// Async state / current ID / exception are all null in the minimal model;
+// CreationOptions defaults to None (0); IsCanceled/IsFaulted default to false;
+// Status defaults to RanToCompletion; Factory is a singleton; Id is a counter.
+Il2CppObject* icall_task_get_async_state(Il2CppObject* self);
+int32_t  icall_task_get_creation_options(Il2CppObject* self);
+Il2CppObject* icall_task_get_current_id(Il2CppObject* self);
+Il2CppObject* icall_task_get_exception(Il2CppObject* self);
+Il2CppObject* icall_task_get_factory(Il2CppObject* self);
+int32_t  icall_task_get_id(Il2CppObject* self);
+int32_t  icall_task_get_is_canceled(Il2CppObject* self);
+int32_t  icall_task_get_is_faulted(Il2CppObject* self);
+int32_t  icall_task_get_status(Il2CppObject* self);
+
+// batch 167: Task.Wait / WaitAll / WaitAny -- synchronous-completion model:
+// every awaited task completes inside Start, so waiting is a no-op that
+// returns the completed-task result (true for bool forms, the index for
+// int32 forms).
+int32_t icall_task_wait(Il2CppObject* self, int32_t millisecondsTimeout);
+int32_t icall_task_wait_all(Il2CppArray* tasks, int32_t millisecondsTimeout);
+int32_t icall_task_wait_any(Il2CppArray* tasks, int32_t millisecondsTimeout);
+
+// batch 167: Task.WhenAll / WhenAny -- return a completed task (all tasks
+// complete synchronously in the minimal model).
+Il2CppObject* icall_task_when_all(Il2CppArray* tasks);
+Il2CppObject* icall_task_when_any(Il2CppArray* tasks);
+
+// batch 167: Task.Run(Action) -- run the delegate now (synchronous model),
+// then return a completed task carrying null (the delegate's only result is
+// side effects; void maps to a completed Task with null result).
+Il2CppObject* icall_task_run_action(Il2CppObject* action);
+Il2CppObject* icall_task_run_func_task(Il2CppObject* func);
+
+// batch 167: Task.FromCanceled / FromException -- completed-but-faulted /
+// canceled tasks. These throw in the synchronous model (there is no
+// scheduler to surface them asynchronously); LOUD.
+void icall_task_from_canceled_loud(Il2CppObject* token);
+void icall_task_from_exception_loud(Il2CppObject* exception);
+
 } // namespace il2cpp::runtime
 #endif // IL2CPP_TASK_H

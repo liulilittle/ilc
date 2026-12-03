@@ -32,7 +32,7 @@ namespace Il2Cpp.Transpiler.Emit;
 //------------------------------------------------------------------------------
 public static partial class MethodRefResolver
 {
-    private static ResolvedMethod? TryMapSyncLite(string owner, string name, byte[] ps, int count, byte[]? genArgs,
+    private static ResolvedMethod? TryMapSyncLite(string owner, string name, byte[] ps, int count, byte ret, byte[]? genArgs,
         string? receiverType, bool receiverIsAddress, string? arg0Type, string? arg1Type)
     {
         switch (name)
@@ -78,6 +78,60 @@ public static partial class MethodRefResolver
                 // bool SemaphoreSlim.Wait(int) -- 0 = non-blocking probe.
                 if (owner == "System.Threading.SemaphoreSlim" && ps.Length == 1 && ps[0] == 0x08)
                     return I("il2cpp::runtime::icall_synclite_semslim_wait_ms", 1, true, false, true);
+                // bool SemaphoreSlim.Wait(TimeSpan): the raw ticks ride the same
+                // conversion as the WaitHandle/Monitor TimeSpan overloads. The
+                // CancellationToken forms carry no value model in this runtime
+                // (CancellationToken is LOUD), so the token is dropped -- the
+                // synchronous-completion contract cannot observe cancellation.
+                // RawSignature: TimeSpan == VALUETYPE 0x11, CancellationToken ==
+                // VALUETYPE 0x11 too. The RETURN byte separates the two 1-arg
+                // forms: ret=0x02 bool -> Wait(TimeSpan); ret=0x01 void ->
+                // Wait(CancellationToken) (the token has no value model in this
+                // runtime, so the void form blocks indefinitely like Wait()).
+                if (owner == "System.Threading.SemaphoreSlim" && ps.Length == 1 && ps[0] == 0x11)
+                {
+                    if (ret == 0x02)
+                        return I("il2cpp::runtime::icall_synclite_semslim_wait_ms_timespan", 1, true, false, true,
+                            new[] { "", "ts_ticks" });
+                    return I("il2cpp::runtime::icall_synclite_semslim_wait", 1, false, false, true,
+                        new[] { "", "drop" });
+                }
+                if (owner == "System.Threading.SemaphoreSlim" && ps.Length == 2
+                    && (ps[0] == 0x08 || ps[0] == 0x11) && ps[1] == 0x11)
+                    return ps[0] == 0x08
+                        ? I("il2cpp::runtime::icall_synclite_semslim_wait_ms", 2, true, false, true,
+                            new[] { "", "i", "drop" })
+                        : I("il2cpp::runtime::icall_synclite_semslim_wait_ms_timespan", 2, true, false, true,
+                            new[] { "", "ts_ticks", "drop" });
+                // CountdownEvent.Wait(): block until the count reaches 0.
+                if (owner == "System.Threading.CountdownEvent" && ps.Length == 0)
+                    return I("il2cpp::runtime::icall_synclite_countdownevent_wait", 0, false, false, true);
+                // bool CountdownEvent.Wait(int millisecondsTimeout): 0 = probe,
+                // -1 = infinite; < -1 -> ArgumentOutOfRangeException.
+                if (owner == "System.Threading.CountdownEvent" && ps.Length == 1 && ps[0] == 0x08)
+                    return I("il2cpp::runtime::icall_synclite_countdownevent_wait_ms", 1, true, false, true);
+                // bool CountdownEvent.Wait(TimeSpan): raw ticks ride the same
+                // conversion as the WaitHandle/Monitor TimeSpan overloads.
+                // RawSignature: TimeSpan == VALUETYPE 0x11; the RETURN byte
+                // separates it from void Wait(CancellationToken) (ret=0x01).
+                if (owner == "System.Threading.CountdownEvent" && ps.Length == 1 && ps[0] == 0x11)
+                {
+                    if (ret == 0x02)
+                        return I("il2cpp::runtime::icall_synclite_countdownevent_wait_timespan", 1, true, false, true,
+                            new[] { "", "ts_ticks" });
+                    return I("il2cpp::runtime::icall_synclite_countdownevent_wait", 1, false, false, true,
+                        new[] { "", "drop" });
+                }
+                // bool CountdownEvent.Wait(int, CancellationToken) /
+                // Wait(TimeSpan, CancellationToken) / void Wait(CancellationToken):
+                // the timeout rides the icall; the trailing token is dropped.
+                if (owner == "System.Threading.CountdownEvent" && ps.Length == 2
+                    && (ps[0] == 0x08 || ps[0] == 0x11) && ps[1] == 0x11)
+                    return ps[0] == 0x08
+                        ? I("il2cpp::runtime::icall_synclite_countdownevent_wait_ms", 2, true, false, true,
+                            new[] { "", "i", "drop" })
+                        : I("il2cpp::runtime::icall_synclite_countdownevent_wait_timespan", 2, true, false, true,
+                            new[] { "", "ts_ticks", "drop" });
                 return null;
             case "Release":
                 // int SemaphoreSlim.Release().
@@ -91,6 +145,11 @@ public static partial class MethodRefResolver
                 // bool CountdownEvent.Signal().
                 if (owner == "System.Threading.CountdownEvent" && ps.Length == 0)
                     return I("il2cpp::runtime::icall_synclite_countdownevent_signal", 0, true, false, true);
+                // bool CountdownEvent.Signal(int signalCount): count >= 1 and the
+                // result stays non-negative, else the runtime throws.
+                if (owner == "System.Threading.CountdownEvent" && ps.Length == 1 && ps[0] == 0x08)
+                    return I("il2cpp::runtime::icall_synclite_countdownevent_signal_n", 1, true, false, true,
+                        new[] { "", "i" });
                 return null;
             case "get_IsSet":
                 if (owner == "System.Threading.CountdownEvent" && ps.Length == 0)
@@ -107,6 +166,9 @@ public static partial class MethodRefResolver
                 if (owner == "System.Threading.SpinLock" && ps.Length == 0)
                     return I("il2cpp::runtime::icall_synclite_spinlock_exit", 0, false, false, true,
                         new[] { "deref:r" });
+                if (owner == "System.Threading.SpinLock" && ps.Length == 1 && ps[0] == 0x02)
+                    return I("il2cpp::runtime::icall_synclite_spinlock_exit", 1, false, false, true,
+                        new[] { "deref:r", "" });
                 return null;
             case "get_IsHeld":
                 if (owner == "System.Threading.SpinLock" && ps.Length == 0)
@@ -125,7 +187,10 @@ public static partial class MethodRefResolver
                 if (owner == "System.Threading.Barrier" && ps.Length == 0)
                     return I("il2cpp::runtime::icall_synclite_barrier_get_participant_count", 0, true, false, true);
                 return null;
-            default: return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no SyncLite surface): {owner}.{name} -- " +
+                "the AOT synchronous-completion model has no SyncLite surface " +
+                "[Reference Source mscorlib/system/threading/synclite.cs]");
         }
     }
 }

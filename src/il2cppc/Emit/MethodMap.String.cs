@@ -1,4 +1,4 @@
-namespace Il2Cpp.Transpiler.Emit;
+﻿namespace Il2Cpp.Transpiler.Emit;
 
 //------------------------------------------------------------------------------
 // MethodMap.String -- System.String icall mappings (il2cpp_string.h +
@@ -77,8 +77,28 @@ public static partial class MethodRefResolver
                 return ps.Length == 1
                     ? I("il2cpp::runtime::icall_string_substring", 1, true, true, true)
                     : I("il2cpp::runtime::icall_string_substring_range", 2, true, true, true);
-            case "StartsWith": return ps.Length == 1 ? I("il2cpp::runtime::icall_string_startswith", 1, true, false, true) : null;
-            case "EndsWith": return ps.Length == 1 ? I("il2cpp::runtime::icall_string_endswith", 1, true, false, true) : null;
+            // nb118: the 3-arg (string, bool ignoreCase, CultureInfo) form
+            // lowers to the SAME runtime culture icall as the StringComparison
+            // overload. The mode is DERIVED from the IL ignoreCase argument, so
+            // the resolver wires the runtime signature
+            // icall_string_startswith_bool(this, value, ignoreCase) while the
+            // CultureInfo argument is dropped. ParamCount must stay the IL
+            // PARAMETER count (3): the fold pops that many values BEFORE the
+            // emitter sees the args, so a smaller ParamCount would strand the
+            // CultureInfo on the IL stack (the same contract the ValueTuple
+            // .ctor arm documents).
+            case "StartsWith":
+                if (ps.Length == 1) return I("il2cpp::runtime::icall_string_startswith", 1, true, false, true);
+                if (ps.Length == 3 && ps[0] == 0x0E && ps[1] == 0x02)
+                    return I("il2cpp::runtime::icall_string_startswith_bool", 3, true, false, true,
+                        new[] { "", "", "i" }, argOrder: new[] { 0, 1, 2 });
+                return null;
+            case "EndsWith":
+                if (ps.Length == 1) return I("il2cpp::runtime::icall_string_endswith", 1, true, false, true);
+                if (ps.Length == 3 && ps[0] == 0x0E && ps[1] == 0x02)
+                    return I("il2cpp::runtime::icall_string_endswith_bool", 3, true, false, true,
+                        new[] { "", "", "i" }, argOrder: new[] { 0, 1, 2 });
+                return null;
             case "IndexOf":
                 // The 1-arg forms (char)/(string) live here; the position and
                 // range overloads (2/3 args) fall through to TryMapStringExt3.
@@ -271,7 +291,7 @@ case "ReplaceLineEndings":
                     return I("il2cpp::runtime::icall_string_contains_char", 1, true, false, true,
                         new[] { "s", "c" });
                 throw new NotSupportedException($"String.Contains with {ps.Length} arg(s) not wired -- LOUD whitelist (net48 Contains has only (string); the char/StringComparison forms are netcore-only); net48 RefSrc mscorlib/system/string.cs:2172");
-            // numparse (轮 100): System.String.GetTypeCode() -- TypeCode.String
+            // numparse (杞?100): System.String.GetTypeCode() -- TypeCode.String
             // == 18 (constant; net48 mscorlib/system/typecode.cs).
             case "GetTypeCode":
                 if (ps.Length == 0)
@@ -561,6 +581,9 @@ case "ReplaceLineEndings":
                         "System.Double" or "System.Single" => I("il2cpp::runtime::icall_string_concat_double", 2, true, true, false, new[] { "", "unbox:d" }),
                         "System.Boolean" => I("il2cpp::runtime::icall_string_concat_bool", 2, true, true, false, new[] { "", "unbox:b" }),
                         "System.String" => I("il2cpp::runtime::icall_string_concat_2", 2, true, true, false),
+                        _ when arg0Type is not null
+                            && (arg0Type.StartsWith("System.Tuple", StringComparison.Ordinal)
+                                || arg0Type.StartsWith("System.ValueTuple", StringComparison.Ordinal)) => TupleConcatObject(arg0Type),
                         _ => throw new NotSupportedException($"String.Concat(object, object) with untracked last argument (box type {arg0Type ?? "unknown"}) not wired in M5 -- LOUD whitelist (the boxed last argument's runtime type is not tracked -- dynamic/object dispatch); net48 RefSrc mscorlib/system/string.cs:3045-3307"),
                     };
                 }
@@ -581,6 +604,29 @@ case "ReplaceLineEndings":
                         if (p != 0x0E) { allStrings = false; break; }
                     if (allStrings)
                         return I($"il2cpp::runtime::icall_string_concat_{ps.Length}", ps.Length, true, true, false);
+                    // tuplecreate: a mixed concat whose LAST segment is a
+                    // VALUE-semantics reference class (Tuple`N /
+                    // ValueTuple`N -- tracked arg0Type names it) rides the
+                    // box:vt cast so the variadic concat_many receives an
+                    // Il2CppObject* (il2cpp_tuple_box). Casts align to the
+                    // icall slots: [0]=segment 0 ... [last]=the boxed tuple.
+                    // Only the last segment is identifiable from arg0Type
+                    // (tracking); interior value-class segments stay a
+                    // documented gap.
+                    if (ps.Length >= 2 && ps[ps.Length - 1] == 0x1C && arg0Type is not null
+                        && (arg0Type.StartsWith("System.Tuple", StringComparison.Ordinal)
+                            || arg0Type.StartsWith("System.ValueTuple", StringComparison.Ordinal)))
+                    {
+                        var kinds = ValueTupleSupport.KeyKinds(arg0Type);
+                        if (kinds != null)
+                        {
+                            var concatCasts = new string[ps.Length];
+                            for (var i = 0; i < ps.Length; i++) concatCasts[i] = "";
+                            concatCasts[ps.Length - 1] = "box:vt:" + kinds;
+                            return I("il2cpp::runtime::il2cpp_string_concat_many", ps.Length, true, true, false,
+                                concatCasts, null, prependCount: true);
+                        }
+                    }
                     return I("il2cpp::runtime::il2cpp_string_concat_many", ps.Length, true, true, false,
                         null, null, prependCount: true);
                 }
@@ -769,7 +815,40 @@ case "ReplaceLineEndings":
             case "InternalMarvin32HashString": return I("il2cpp::runtime::icall_string_internal_marvin32_hash_string", 1, true, false, false, new[] { "" });
             case "IsFastSort": return I("il2cpp::runtime::icall_string_is_fast_sort", 0, true, true, false);
             case "IsAscii": return I("il2cpp::runtime::icall_string_is_ascii", 0, true, false, false);
+            case "GetEnumerator":
+                // String.GetEnumerator() -- System.CharEnumerator (轮 128).
+                // net48 csc-probe-verified: the enumerator walks a snapshot of
+                // the string's UTF-16 units; MoveNext advances (first call ->
+                // index 0), get_Current returns the char16_t VALUE and throws
+                // InvalidOperationException before the first MoveNext / after
+                // exhaustion; Reset rewinds. A null receiver throws
+                // NullReferenceException. The result tracks the
+                // System.CharEnumerator pseudo-type so the CharEnumerator
+                // member arms (MethodMap.Collections.cs IEnumerator dispatch)
+                // resolve.
+                return I("il2cpp::runtime::icall_string_get_enumerator", 0, true, true, true, new[] { "" },
+                    returnTypeName: "System.CharEnumerator");
             default: return null;
         }
     }
+
+    // Concat(object, object) last-argument helper for a VALUE-semantics
+    // reference class (System.Tuple`N / System.ValueTuple`N -- the emitter
+    // models a class instance as a C++ struct VALUE). The variadic
+    // il2cpp_string_concat_many takes Il2CppObject* segments, so the tracked
+    // value tuple must ride the box:vt cast (il2cpp_tuple_box -- the runtime
+    // structural box the concat's icall_object_to_string then renders).
+    // KeyKinds decodes the closed instance name into the runtime kinds string;
+    // an unsupported element shape (nested tuple / user struct) is not boxable
+    // and keeps the conservative NotSupportedException.
+    private static ResolvedMethod TupleConcatObject(string closedName)
+    {
+        var kinds = ValueTupleSupport.KeyKinds(closedName);
+        if (kinds == null)
+            throw new NotSupportedException(
+                $"String.Concat(object, object) with a value-class last argument ({closedName}) whose element kinds are not boxable (nested tuple / user struct) -- LOUD whitelist [net48 RefSrc mscorlib/system/string.cs:3045-3307]");
+        return I("il2cpp::runtime::il2cpp_string_concat_many", 2, true, true, false,
+            new[] { "", "box:vt:" + kinds }, null, prependCount: true);
+    }
 }
+

@@ -96,17 +96,30 @@ public class MethodMapDebuggerTests
     }
 
     //--------------------------------------------------------------------------
-    // Out-of-surface members fall back to the generated-name path
+    // Out-of-surface members fall back to the generated-name path.
+    // 轮 213: Launch() moved ONTO the mapped surface -- ILC never attaches a
+    // debugger UI, so it maps to il2cpp_debugger_launch (the bool false).
     //--------------------------------------------------------------------------
     [Fact]
-    public void Resolve_Debugger_Launch_FallsBackToGeneratedName()
+    public void Resolve_Debugger_Launch_MapsToLaunchIcall()
     {
-        // Launch() is outside the mapped surface (a debugger can never be
-        // launched in ILC) -- the fallback keeps it loud at C++ link time.
         var resolved = ResolveMember(Synthesize("System.Diagnostics", "Debugger", "Launch", Sig(0x02)), "Launch");
 
-        Assert.StartsWith("System_Diagnostics_Debugger_", resolved.CppName);
-        Assert.Matches("^[A-Za-z_][A-Za-z0-9_]*$", resolved.CppName);
+        Assert.Equal("il2cpp::runtime::il2cpp_debugger_launch", resolved.CppName);
+        Assert.False(resolved.IsInstance);
+        Assert.True(resolved.ReturnsValue);
+        Assert.Equal(0, resolved.ParamCount);
+    }
+
+    [Fact]
+    public void Resolve_Debugger_NotifyOfCrossThreadDependency_MapsToNoOpIcall()
+    {
+        var resolved = ResolveMember(
+            Synthesize("System.Diagnostics", "Debugger", "NotifyOfCrossThreadDependency", Sig(0x01)),
+            "NotifyOfCrossThreadDependency");
+
+        Assert.Equal("il2cpp::runtime::il2cpp_debugger_notify_cross_thread_dependency", resolved.CppName);
+        Assert.False(resolved.IsInstance);
     }
 
     //--------------------------------------------------------------------------

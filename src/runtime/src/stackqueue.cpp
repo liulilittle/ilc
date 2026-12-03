@@ -906,4 +906,294 @@ bool il2cpp_queue_contains(Il2CppObject* self, Il2CppObject* item)
     return false;
 }
 
+//-----------------------------------------------------------------------------
+// Clone / CopyTo / Synchronized / IsSynchronized / SyncRoot / TrimToSize --
+// the remaining net48 public surface (see stackqueue.h for the measured
+// contract). Every allocation below can trigger a compacting collection that
+// MOVES 'self': root its slot and re-read it before publishing any field (the
+// push/grow discipline).
+//-----------------------------------------------------------------------------
+
+Il2CppObject* il2cpp_stack_clone(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    EnsureStackRegistered();
+    GcRoot<Il2CppObject*> root(self, "icall_stack_clone");
+    Il2CppStack* src = AsStack(self);
+    if (src->items == nullptr)
+    {
+        // Defensive: a create-skipped stack. Allocate and re-read before
+        // publishing (same discipline as push/get_enumerator).
+        Il2CppArray* arr = AllocItems(kMinItems);
+        self = root.Get();
+        src = AsStack(self);
+        src->items = arr;
+        il2cpp_write_barrier(reinterpret_cast<void**>(&src->items),
+                             reinterpret_cast<Il2CppObject*>(src->items));
+    }
+    self = root.Get();
+    src = AsStack(self);
+    const int32_t n = src->count;
+    // TWO further allocations follow (the fresh items array + the clone):
+    // each can compact and move the other fresh objects, so BOTH are rooted
+    // for the whole body (the push/grow discipline).
+    Il2CppArray* arr = AllocItems(n > 0 ? n : kMinItems);
+    GcRoot<Il2CppArray*> rootArr(arr, "icall_stack_clone_arr");
+    Il2CppObject* dstObj = il2cpp_object_new(&System_Collections_Stack_class);
+    GcRoot<Il2CppObject*> rootDst(dstObj, "icall_stack_clone_obj");
+    self = root.Get();
+    src = AsStack(self);
+    arr = rootArr.Get();
+    dstObj = rootDst.Get();
+    Il2CppStack* dst = AsStack(dstObj);
+    dst->count = n;
+    dst->version = 0; // a fresh container's version starts at zero (net48)
+    dst->items = arr;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&dst->items),
+                         reinterpret_cast<Il2CppObject*>(dst->items));
+    if (n > 0 && src->items != nullptr)
+    {
+        // Shallow: the element REFERENCES are shared (net48 Stack.Clone).
+        Il2CppObject** outSlots = reinterpret_cast<Il2CppObject**>(arr->data);
+        Il2CppObject* const* inSlots = reinterpret_cast<Il2CppObject* const*>(src->items->data);
+        // Enumeration order: top-of-stack first (slots[count-1-i]).
+        for (int32_t i = 0; i < n; ++i)
+        {
+            outSlots[i] = inSlots[n - 1 - i];
+            il2cpp_write_barrier(reinterpret_cast<void**>(&outSlots[i]), outSlots[i]);
+        }
+    }
+    return rootDst.Get();
+}
+
+void il2cpp_stack_copy_to(Il2CppObject* self, Il2CppObject* array, int32_t index)
+{
+    ThrowIfNullReceiver(self);
+    if (array == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("array");
+    }
+    Il2CppArray* dst = reinterpret_cast<Il2CppArray*>(array);
+    if (dst->obj.klass == nullptr || dst->obj.klass->name == nullptr
+        || dst->obj.klass->name[0] != '[')
+    {
+        il2cpp_throw_argument_exception(
+            "The Object is not an array of the expected type.");
+    }
+    if (!dst->isRefElem || dst->elemSize != static_cast<int32_t>(sizeof(void*)))
+    {
+        // ArrayTypeMismatchException (net48: copying object elements into a
+        // value-element array raises it).
+        il2cpp_throw_new(
+            "System.ArrayTypeMismatchException,System.ArrayTypeMismatchException,"
+            "System.SystemException,System.Exception",
+            "Source and destination arrays have incompatible element types.");
+    }
+    if (index < 0)
+    {
+        il2cpp_throw_argument_out_of_range_exception(
+            "index", "Index was less than the array's lower bound.");
+    }
+    Il2CppStack* st = AsStack(self);
+    if (static_cast<int64_t>(st->count) >
+        static_cast<int64_t>(dst->length) - static_cast<int64_t>(index))
+    {
+        il2cpp_throw_argument_exception(
+            "Destination array was not long enough. Check the destination index, "
+            "length, and the array's lower bounds.");
+    }
+    if (st->count <= 0 || st->items == nullptr)
+    {
+        return; // validated no-op (an empty source)
+    }
+    Il2CppObject** outSlots = reinterpret_cast<Il2CppObject**>(dst->data);
+    Il2CppObject* const* inSlots = reinterpret_cast<Il2CppObject* const*>(st->items->data);
+    // Enumeration order: top-of-stack FIRST (slots[count-1-i]). The copy
+    // allocates nothing, so no collection can interleave.
+    for (int32_t i = 0; i < st->count; ++i)
+    {
+        Il2CppObject* elem = inSlots[st->count - 1 - i];
+        outSlots[index + i] = elem;
+        il2cpp_write_barrier(reinterpret_cast<void**>(&outSlots[index + i]), elem);
+    }
+}
+
+bool il2cpp_stack_get_is_synchronized(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return false; // net48: always false for the non-generic Stack
+}
+
+Il2CppObject* il2cpp_stack_get_sync_root(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return self; // net48: the container itself
+}
+
+Il2CppObject* il2cpp_stack_synchronized(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return self; // net48: identity (no wrapper model)
+}
+
+Il2CppObject* il2cpp_queue_clone(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    EnsureQueueRegistered();
+    GcRoot<Il2CppObject*> root(self, "icall_queue_clone");
+    Il2CppQueue* src = AsQueue(self);
+    if (src->items == nullptr)
+    {
+        Il2CppArray* arr = AllocItems(kMinItems);
+        self = root.Get();
+        src = AsQueue(self);
+        src->items = arr;
+        il2cpp_write_barrier(reinterpret_cast<void**>(&src->items),
+                             reinterpret_cast<Il2CppObject*>(src->items));
+    }
+    self = root.Get();
+    src = AsQueue(self);
+    const int32_t n = src->count;
+    // Both fresh allocations rooted (each allocation may compact the other).
+    Il2CppArray* arr = AllocItems(n > 0 ? n : kMinItems);
+    GcRoot<Il2CppArray*> rootArr(arr, "icall_queue_clone_arr");
+    Il2CppObject* dstObj = il2cpp_object_new(&System_Collections_Queue_class);
+    GcRoot<Il2CppObject*> rootDst(dstObj, "icall_queue_clone_obj");
+    self = root.Get();
+    src = AsQueue(self);
+    arr = rootArr.Get();
+    dstObj = rootDst.Get();
+    Il2CppQueue* dst = AsQueue(dstObj);
+    dst->count = n;
+    dst->version = 0;
+    dst->items = arr;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&dst->items),
+                         reinterpret_cast<Il2CppObject*>(dst->items));
+    if (n > 0 && src->items != nullptr)
+    {
+        Il2CppObject** outSlots = reinterpret_cast<Il2CppObject**>(arr->data);
+        Il2CppObject* const* inSlots = reinterpret_cast<Il2CppObject* const*>(src->items->data);
+        const int32_t length = src->items->length;
+        // Enumeration order: front (head) first, ring-aware. The exact-count
+        // clone is laid out front-first, so head resets to 0.
+        for (int32_t i = 0; i < n; ++i)
+        {
+            outSlots[i] = inSlots[RingIndex(src->head, i, length)];
+            il2cpp_write_barrier(reinterpret_cast<void**>(&outSlots[i]), outSlots[i]);
+        }
+    }
+    AsQueue(rootDst.Get())->head = 0;
+    return rootDst.Get();
+}
+
+void il2cpp_queue_copy_to(Il2CppObject* self, Il2CppObject* array, int32_t index)
+{
+    ThrowIfNullReceiver(self);
+    if (array == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("array");
+    }
+    Il2CppArray* dst = reinterpret_cast<Il2CppArray*>(array);
+    if (dst->obj.klass == nullptr || dst->obj.klass->name == nullptr
+        || dst->obj.klass->name[0] != '[')
+    {
+        il2cpp_throw_argument_exception(
+            "The Object is not an array of the expected type.");
+    }
+    if (!dst->isRefElem || dst->elemSize != static_cast<int32_t>(sizeof(void*)))
+    {
+        il2cpp_throw_new(
+            "System.ArrayTypeMismatchException,System.ArrayTypeMismatchException,"
+            "System.SystemException,System.Exception",
+            "Source and destination arrays have incompatible element types.");
+    }
+    if (index < 0)
+    {
+        il2cpp_throw_argument_out_of_range_exception(
+            "index", "Index was less than the array's lower bound.");
+    }
+    Il2CppQueue* q = AsQueue(self);
+    if (static_cast<int64_t>(q->count) >
+        static_cast<int64_t>(dst->length) - static_cast<int64_t>(index))
+    {
+        il2cpp_throw_argument_exception(
+            "Destination array was not long enough. Check the destination index, "
+            "length, and the array's lower bounds.");
+    }
+    if (q->count <= 0 || q->items == nullptr)
+    {
+        return; // validated no-op
+    }
+    Il2CppObject** outSlots = reinterpret_cast<Il2CppObject**>(dst->data);
+    Il2CppObject* const* inSlots = reinterpret_cast<Il2CppObject* const*>(q->items->data);
+    const int32_t length = q->items->length;
+    // Enumeration order: front (head) first, ring-aware. No allocation runs
+    // during the copy.
+    for (int32_t i = 0; i < q->count; ++i)
+    {
+        Il2CppObject* elem = inSlots[RingIndex(q->head, i, length)];
+        outSlots[index + i] = elem;
+        il2cpp_write_barrier(reinterpret_cast<void**>(&outSlots[index + i]), elem);
+    }
+}
+
+bool il2cpp_queue_get_is_synchronized(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return false; // net48: always false for the non-generic Queue
+}
+
+Il2CppObject* il2cpp_queue_get_sync_root(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return self; // net48: the container itself
+}
+
+Il2CppObject* il2cpp_queue_synchronized(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return self; // net48: identity (no wrapper model)
+}
+
+void il2cpp_queue_trim_to_size(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    GcRoot<Il2CppObject*> root(self, "icall_queue_trim_to_size");
+    Il2CppQueue* q = AsQueue(self);
+    if (q->items == nullptr)
+    {
+        Il2CppArray* arr = AllocItems(kMinItems);
+        self = root.Get();
+        q = AsQueue(self);
+        q->items = arr;
+        il2cpp_write_barrier(reinterpret_cast<void**>(&q->items),
+                             reinterpret_cast<Il2CppObject*>(q->items));
+        q->head = 0;
+        return;
+    }
+    if (q->count == q->items->length)
+    {
+        return; // exact fit: nothing to trim
+    }
+    const int32_t n = q->count;
+    const int32_t newLength = n < kMinItems ? kMinItems : n;
+    Il2CppArray* arr = AllocItems(newLength);
+    GcRoot<Il2CppArray*> rootArr(arr, "icall_queue_trim_arr");
+    self = root.Get();
+    q = AsQueue(self);
+    arr = rootArr.Get();
+    Il2CppObject** outSlots = reinterpret_cast<Il2CppObject**>(arr->data);
+    Il2CppObject* const* inSlots = reinterpret_cast<Il2CppObject* const*>(q->items->data);
+    const int32_t length = q->items->length;
+    for (int32_t i = 0; i < q->count; ++i)
+    {
+        outSlots[i] = inSlots[RingIndex(q->head, i, length)];
+        il2cpp_write_barrier(reinterpret_cast<void**>(&outSlots[i]), outSlots[i]);
+    }
+    q->items = arr;
+    q->head = 0; // the trimmed ring is laid out front-first
+    il2cpp_write_barrier(reinterpret_cast<void**>(&q->items),
+                         reinterpret_cast<Il2CppObject*>(q->items));
+}
+
 } // namespace il2cpp

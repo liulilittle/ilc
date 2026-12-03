@@ -122,17 +122,19 @@ public class MethodMapThreadTests
     }
 
     [Fact]
-    public void Resolve_Thread_JoinTimeSpan_FallsThroughToGeneratedName()
+    public void Resolve_Thread_JoinTimeSpan_MapsToTimeSpanIcall()
     {
-        // Thread.Join(TimeSpan) stays unwired (no TimeSpan conversion in the
-        // emitter -- the generated-name path, like other unwired overloads).
+        // Thread.Join(TimeSpan) is WIRED (D-THR3-1): the TimeSpan rides the
+        // Il2CppTimeSpan carrier, so the runtime entry family is
+        // icall_threadobj_join_timespan. The old expectation (the
+        // generated-name fallback) predates that wiring.
         // Signature: header 0x20 (HAS_THIS -- the real instance MemberRef,
         // like the Abort test), ret bool (0x02), one valuetype param (0x11 +
         // the TypeDefOrRef coded index of the owner TypeRef, row 1 -> 0x05).
         var m = ResolveMember(Synthesize("System.Threading", "Thread", "Join",
             new byte[] { 0x20, 0x01, 0x02, 0x11, 0x05 }), "Join");
 
-        Assert.StartsWith("System_Threading_Thread_Join_", m.CppName);
+        Assert.Equal("il2cpp::runtime::icall_threadobj_join_timespan", m.CppName);
         Assert.True(m.IsInstance);
     }
 
@@ -358,20 +360,18 @@ public class MethodMapThreadTests
     }
 
     //--------------------------------------------------------------------------
-    // Unwired members fall through to the generated-name path (Thread's
-    // default is null -- the pre-M6 behaviour, unlike Version's LOUD
-    // default).
+    // 轮 135 wired the previously-unwired Thread members, so this test now
+    // pins the REAL mapping (it used to assert the generated-name fallback).
     //--------------------------------------------------------------------------
     [Fact]
-    public void Resolve_Thread_Abort_FallsThroughToGeneratedName()
+    public void Resolve_Thread_Abort_MapsToIcall()
     {
-        // Unwired member -> generated-name path. Header 0x20 (HAS_THIS)
-        // models the real instance MemberRef (Abort is instance in net48) --
-        // the #44 header-based classification, not the old name heuristic.
+        // Header 0x20 (HAS_THIS) models the real instance MemberRef (Abort is
+        // instance in net48).
         var m = ResolveMember(Synthesize("System.Threading", "Thread", "Abort",
             new byte[] { 0x20, 0x00, 0x01 }), "Abort");
 
-        Assert.StartsWith("System_Threading_Thread_Abort_", m.CppName);
+        Assert.Equal("il2cpp::runtime::icall_threadobj_abort", m.CppName);
         Assert.True(m.IsInstance);
     }
 

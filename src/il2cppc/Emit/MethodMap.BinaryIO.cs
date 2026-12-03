@@ -160,6 +160,14 @@ public static partial class MethodRefResolver
                         // Il2CppStreamObject.baseStream field) and returns it.
                         return I("il2cpp::runtime::icall_binary_get_base_stream", 0, true, true, true,
                             returnTypeName: "System.IO.Stream");
+                    case "Seek":
+                        // BinaryWriter has NO Seek in net48 (Stream.Seek lives
+                        // on System.IO.Stream). Keep LOUD instead of pretending
+                        // to map; user code that calls BinaryWriter.Seek hits
+                        // BaseStream.Seek through the BaseStream property.
+                        throw new NotSupportedException(
+                            $"LOUD whitelist (net48 has no such member): BinaryWriter.Seek -- " +
+                            "BinaryWriter exposes Seek through BaseStream only [Reference Source binarywriter.cs]");
                     default: return null;
                 }
             case "System.IO.BinaryReader":
@@ -208,6 +216,55 @@ public static partial class MethodRefResolver
                             "-- net48 BinaryReader has only Close() and Dispose() [Reference Source " +
                             "binaryreader.cs:87,106]");
                     case "ReadChar": return I("il2cpp::runtime::icall_binary_read_char", 0, true, false, true);
+                    // 轮203: the Read / PeekChar / ReadBytes / ReadChars family.
+                    // RawSignature evidence (probe --diag): Read() ret=0x08
+                    // ps=[]; PeekChar() ret=0x08 ps=[]; Read(byte[],int,int)
+                    // ret=0x08 ps=[0x1D,0x08,0x08]; Read(char[],int,int) the same
+                    // ps with ret=0x08 but the array ELEMENT byte separates it --
+                    // both decode 0x1D, so the name disambiguates (the two Read
+                    // overloads differ only in the buffer element type). ReadBytes
+                    // ret=0x1D ps=[0x08]; ReadChars ret=0x1D ps=[0x08].
+                    case "Read":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_binary_read", 0, true, false, true);
+                        if (count == 3 && ps[0] == 0x1D && ps[1] == 0x08 && ps[2] == 0x08)
+                        {
+                            // The SZARRAY element byte (byte 0x05 vs char 0x03)
+                            // picks the byte[] vs char[] window icall -- both
+                            // decode 0x1D, so the signature element byte is the
+                            // authority (the binrw3 Write precedent). Both ride
+                            // the "a" cast (Il2CppArray*).
+                            var sigElem = BinaryIOArrayElementByte(md, sigHandle);
+                            if (sigElem is 0x05)
+                                return I("il2cpp::runtime::icall_binary_read_bytes_window",
+                                    3, true, false, true, new[] { "", "a", "i", "i" });
+                            if (sigElem is 0x03)
+                                return I("il2cpp::runtime::icall_binary_read_chars_window",
+                                    3, true, false, true, new[] { "", "a", "i", "i" });
+                            return arg0Type is "System.Byte[]"
+                                ? I("il2cpp::runtime::icall_binary_read_bytes_window",
+                                    3, true, false, true, new[] { "", "a", "i", "i" })
+                                : arg0Type is "System.Char[]"
+                                    ? I("il2cpp::runtime::icall_binary_read_chars_window",
+                                        3, true, false, true, new[] { "", "a", "i", "i" })
+                                    : throw new NotSupportedException(
+                                        $"LOUD whitelist (net48 has no such overload): Read(array,int,int) " +
+                                        $"with element type 0x{(sigElem ?? 0):X2} (arg0Type='{arg0Type ?? "<untracked>"}') " +
+                                        "-- net48 BinaryReader.Read has only (byte[],int,int) and (char[],int,int) " +
+                                        "[Reference Source binaryreader.cs:10096]");
+                        }
+                        return null;
+                    case "PeekChar":
+                        return I("il2cpp::runtime::icall_binary_peek_char", 0, true, false, true);
+                    case "ReadBytes":
+                        // byte[] ReadBytes(int count): the count rides an int32
+                        // carrier ("i").
+                        return I("il2cpp::runtime::icall_binary_read_bytes", 1, true, true, true,
+                            new[] { "", "i" }, returnTypeName: "System.Byte[]");
+                    case "ReadChars":
+                        // char[] ReadChars(int count): same shape, char[] result.
+                        return I("il2cpp::runtime::icall_binary_read_chars", 1, true, true, true,
+                            new[] { "", "i" }, returnTypeName: "System.Char[]");
                     // T4b parity: ReadDecimal -- the decimal arrives through
                     // the OUT slot (self, out); ResultKind "dec2" appends the
                     // addressed result temp LAST (the "dec" prepend contract

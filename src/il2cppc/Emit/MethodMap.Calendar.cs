@@ -54,22 +54,48 @@ public static partial class MethodRefResolver
             // is the whole construction.
             case ".ctor":
                 if (count == 0) return I("il2cpp::runtime::il2cpp_object_ctor_nop", 0, false, false, true);
+                // batch 196: GregorianCalendar(GregorianCalendarTypes) --
+                // the calendar object is STATELESS (the descriptor's zero-init
+                // is the whole construction), so the enum argument is dropped
+                // like every other BCL ctor payload (the exception-ctor
+                // precedent at MethodRefResolver.cs:1440).
+                if (owner == "System.Globalization.GregorianCalendar"
+                    && ps.Length == 1 && ps[0] == 0x11)
+                    return I("il2cpp::runtime::il2cpp_object_ctor_nop", 1, false, false, true,
+                        new[] { "drop" });
                 return null;
             // bool IsLeapYear(int year): 1/0 int32 ABI.
             case "IsLeapYear":
                 if (ps.Length == 1 && ps[0] == 0x08)
                     return I("il2cpp::runtime::icall_calendar_is_leap_year", 1, true, false, true, new[] { "", "i" });
-                return null;
+                // batch 196: net48 Calendar.IsLeapYear(int year, int era)
+                // (calendar.cs:610). The runtime models a calendar as the
+                // stateless Gregorian algorithm; the era argument does not
+                // participate in the leap test -- LOUD rather than a silently
+                // wrong era-sensitive answer.
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no era model): System.Globalization.Calendar.IsLeapYear with {ps.Length} parameter(s) -- " +
+                    "net48 has IsLeapYear(int) and IsLeapYear(int,int era); the era argument needs a calendar-era table this runtime does not have " +
+                    "[Reference Source mscorlib/system/globalization/calendar.cs:610]");
             // int GetDaysInMonth(int year, int month): 28..31.
             case "GetDaysInMonth":
                 if (ps.Length == 2 && ps[0] == 0x08 && ps[1] == 0x08)
                     return I("il2cpp::runtime::icall_calendar_get_days_in_month", 2, true, false, true, new[] { "", "i", "i" });
-                return null;
+                // batch 196: net48 Calendar.GetDaysInMonth(int year, int month,
+                // int era) (calendar.cs:579). Same era-table gap as IsLeapYear.
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no era model): System.Globalization.Calendar.GetDaysInMonth with {ps.Length} parameter(s) -- " +
+                    "net48 has GetDaysInMonth(int,int) and GetDaysInMonth(int,int,int era); the era argument needs a calendar-era table this runtime does not have " +
+                    "[Reference Source mscorlib/system/globalization/calendar.cs:579]");
             // int GetDaysInYear(int year): 365/366.
             case "GetDaysInYear":
                 if (ps.Length == 1 && ps[0] == 0x08)
                     return I("il2cpp::runtime::icall_calendar_get_days_in_year", 1, true, false, true, new[] { "", "i" });
-                return null;
+                // batch 196: net48 Calendar.GetDaysInYear(int year, int era).
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no era model): System.Globalization.Calendar.GetDaysInYear with {ps.Length} parameter(s) -- " +
+                    "net48 has GetDaysInYear(int) and GetDaysInYear(int,int era); the era argument needs a calendar-era table this runtime does not have " +
+                    "[Reference Source mscorlib/system/globalization/calendar.cs:596]");
             // int GetMonth(DateTime).
             case "GetMonth":
                 if (ps.Length == 1 && ps[0] == 0x11)
@@ -106,8 +132,24 @@ public static partial class MethodRefResolver
                     && ps[3] == 0x08 && ps[4] == 0x08 && ps[5] == 0x08 && ps[6] == 0x08)
                     return I("il2cpp::runtime::icall_calendar_to_datetime", 7, true, false, true,
                         new[] { "", "i", "i", "i", "i", "i", "i", "i" }, "dt");
+                // Calendar.ToDateTime(year, month, day, hour, minute, second,
+                // millisecond, era): the ERA overload. net48 validates the era
+                // against the calendar's Eras and composes the same civil date;
+                // this model has only GregorianCalendar (Eras = [1] AD), so the
+                // era argument is validated by the runtime helper then dropped
+                // (the era is not a date component in the civil composition).
+                // --diag evidence: every Calendar subclass carries the same
+                // ret=0x11 ps=[0x08 x8] shape.
+                if (ps.Length == 8 && ps[0] == 0x08 && ps[1] == 0x08 && ps[2] == 0x08
+                    && ps[3] == 0x08 && ps[4] == 0x08 && ps[5] == 0x08 && ps[6] == 0x08
+                    && ps[7] == 0x08)
+                    return I("il2cpp::runtime::icall_calendar_to_datetime_era", 8, true, false, true,
+                        new[] { "", "i", "i", "i", "i", "i", "i", "i", "i" }, "dt");
                 return null;
-            default: return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (batch 167 sync-completion model has no Calendar surface): " +
+                $"System.Globalization.Calendar.{name} -- " +
+                "non-model-expressable owner, reject at transpile time [Reference Source mscorlib/system/globalization/calendar.cs]");
         }
     }
 }

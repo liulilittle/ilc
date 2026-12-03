@@ -31,8 +31,11 @@
 #include "il2cpp_stringbuilder.h"    // icall_string_format_1/2/3 + icall_string_format
 #include "il2cpp_value_semantics.h"  // icall_object_to_string (boxed ToString dispatch)
 #include "il2cpp_exception.h"        // il2cpp_throw_new (SetOut/SetError(null) ArgumentNullException)
+#include "il2cpp_exception_ext.h"    // console134: il2cpp_throw_io_exception / _invalid_operation_exception
 
 #include "il2cpp_gc.h"               // il2cpp_gc_add_static_root (console stream roots)
+#include "stringrw.h"                // icall_stringreader_read/_line/_to_end (SetIn override)
+#include "il2cpp_encoding.h"         // icall_encoding_get_encoding_cp (OutputEncoding/InputEncoding)
 
 #include <cmath>
 #include <cstdio>
@@ -884,6 +887,18 @@ il2cpp::Il2CppClass ConsoleInClass = {
 
 ConsoleInObject* g_consoleInObject = nullptr;
 
+// Console.SetIn(reader) override (net48 wraps in SyncTextReader; the ILC
+// runtime has no thread-shared reader so the argument is stored directly).
+Il2CppObject* g_consoleInOverride = nullptr;
+
+// The current InputEncoding / OutputEncoding OBJECTS (net48 caches the value
+// the getter returns -- measured: two consecutive OutputEncoding reads are
+// ReferenceEquals; the setter stores the CLONE of the argument). Null until
+// the first getter/setter call, at which point the ACTIVE code page builds
+// them (console_output_code_page / console_input_code_page).
+Il2CppObject* g_consoleOutputEncoding = nullptr;
+Il2CppObject* g_consoleInputEncoding = nullptr;
+
 Il2CppObject* EnsureConsoleInObject()
 {
     if (g_consoleInObject == nullptr)
@@ -891,6 +906,9 @@ Il2CppObject* EnsureConsoleInObject()
         il2cpp::il2cpp_class_register(&ConsoleInClass);
         g_consoleInObject = reinterpret_cast<ConsoleInObject*>(il2cpp::il2cpp_object_new(&ConsoleInClass));
         il2cpp::il2cpp_gc_add_static_root(reinterpret_cast<void**>(&g_consoleInObject));
+        il2cpp::il2cpp_gc_add_static_root(reinterpret_cast<void**>(&g_consoleInOverride));
+        il2cpp::il2cpp_gc_add_static_root(reinterpret_cast<void**>(&g_consoleOutputEncoding));
+        il2cpp::il2cpp_gc_add_static_root(reinterpret_cast<void**>(&g_consoleInputEncoding));
     }
     return reinterpret_cast<Il2CppObject*>(g_consoleInObject);
 }
@@ -899,17 +917,29 @@ Il2CppObject* EnsureConsoleInObject()
 
 Il2CppObject* icall_console_get_in()
 {
-    return EnsureConsoleInObject();
+    EnsureConsoleInObject();
+    // Console.SetIn(reader) replaces the In reader (net48 stores the
+    // SyncTextReader wrapper; the ILC runtime stores the argument).
+    return g_consoleInOverride != nullptr ? g_consoleInOverride
+                                         : reinterpret_cast<Il2CppObject*>(g_consoleInObject);
 }
 
 int32_t icall_console_in_read()
 {
+    // Console.SetIn(reader) replaces the input source: delegate to the
+    // override's StringReader/icall surface when one is installed (net48
+    // SyncTextReader delegates to the inner reader; the ILC runtime's reader
+    // objects share the stdin icalls only when no override is set).
+    if (g_consoleInOverride != nullptr)
+        return icall_stringreader_read(g_consoleInOverride);
     const int ch = std::getchar();
     return ch == EOF ? -1 : static_cast<int32_t>(static_cast<unsigned char>(ch));
 }
 
 int32_t icall_console_in_peek()
 {
+    if (g_consoleInOverride != nullptr)
+        return icall_stringreader_peek(g_consoleInOverride);
     const int ch = std::getchar();
     if (ch == EOF)
         return -1;
@@ -919,6 +949,8 @@ int32_t icall_console_in_peek()
 
 Il2CppObject* icall_console_in_read_line()
 {
+    if (g_consoleInOverride != nullptr)
+        return icall_stringreader_read_line(g_consoleInOverride);
     std::string line;
     if (!std::getline(std::cin, line))
         return nullptr;
@@ -929,6 +961,8 @@ Il2CppObject* icall_console_in_read_line()
 
 Il2CppObject* icall_console_in_read_to_end()
 {
+    if (g_consoleInOverride != nullptr)
+        return icall_stringreader_read_to_end(g_consoleInOverride);
     std::string all;
     std::string line;
     while (std::getline(std::cin, line))
@@ -1158,6 +1192,48 @@ FILE* StreamTarget(const ConsoleStreamObject* s)
 // Chain layout follows the exceptionext.cpp contract: head = the exact type,
 // then the .NET base chain for catch matching.
 const char kArgumentNullChain[] = "System.ArgumentNullException,System.ArgumentNullException,System.ArgumentException,System.SystemException,System.Exception";
+
+// Console.OutputEncoding / InputEncoding (轮 110): net48 caches the value the
+// getter returns (measured: two consecutive OutputEncoding reads are
+// ReferenceEquals) and the setter stores the CLONE of the argument. The
+// ILC runtime has no thread-shared encoding clone, so the stored object is
+// the argument itself -- the shared BEHAVIOUR (the code page / WebName /
+// GetBytes answer) is what the probes compare, not the identity.
+Il2CppObject* icall_console_get_output_encoding()
+{
+    if (g_consoleOutputEncoding == nullptr)
+        g_consoleOutputEncoding = icall_encoding_get_encoding_cp(
+            static_cast<int32_t>(console_output_code_page()));
+    return g_consoleOutputEncoding;
+}
+
+void icall_console_set_output_encoding(Il2CppObject* value)
+{
+    if (value == nullptr)
+    {
+        il2cpp_throw_new(kArgumentNullChain, "value");
+        return; // unreachable
+    }
+    g_consoleOutputEncoding = value;
+}
+
+Il2CppObject* icall_console_get_input_encoding()
+{
+    if (g_consoleInputEncoding == nullptr)
+        g_consoleInputEncoding = icall_encoding_get_encoding_cp(
+            static_cast<int32_t>(console_input_code_page()));
+    return g_consoleInputEncoding;
+}
+
+void icall_console_set_input_encoding(Il2CppObject* value)
+{
+    if (value == nullptr)
+    {
+        il2cpp_throw_new(kArgumentNullChain, "value");
+        return; // unreachable
+    }
+    g_consoleInputEncoding = value;
+}
 
 Il2CppObject* icall_console_get_out()
 {
@@ -1434,6 +1510,494 @@ void icall_console_stream_write_line_fmt_array(Il2CppObject* self, Il2CppObject*
 {
     icall_console_stream_write_fmt_array(self, format, args);
     StreamWriteNewline(self);
+}
+
+namespace {
+
+// The Console STANDARD STREAM objects (System.IO.__ConsoleStream, net48
+// Console.OpenStandardInput/Output/Error). A SEPARATE object kind from
+// ConsoleStreamObject: net48 returns a DISTINCT __ConsoleStream per call
+// (measured: two OpenStandardOutput() results are NOT ReferenceEquals) whose
+// Stream surface is capability-limited (CanSeek=false, Length/Position/Read
+// throw NotSupportedException) and which carries no TextWriter surface.
+//
+// Layout: header + int32 stdStreamKind (0=in, 1=out, 2=err). The kind selects
+// the C stdio target, exactly like ConsoleStreamKind.
+struct StdStreamObject
+{
+    Il2CppObject obj;
+    int32_t kind;
+};
+
+enum StdStreamKind : int32_t
+{
+    kStdStreamIn = 0,
+    kStdStreamOut = 1,
+    kStdStreamError = 2,
+};
+
+static_assert(offsetof(StdStreamObject, kind) == 1 * sizeof(void*),
+              "StdStreamObject: kind must sit at slot 1 (offset 8)");
+
+il2cpp::Il2CppClass StdStreamClass = {
+    "System.IO.__ConsoleStream",                             // name
+    static_cast<int32_t>(sizeof(StdStreamObject)),           // instanceSize
+    0u,                                                     // refFieldBitmap
+    0,                                                      // refFieldCount
+    &System_Object_class,                                   // baseClass
+    nullptr, 0,                                             // vtable
+    nullptr, 0,                                             // interfaces
+};
+
+StdStreamObject* StdStreamAs(Il2CppObject* self)
+{
+    return reinterpret_cast<StdStreamObject*>(self);
+}
+
+bool IsStdStream(const Il2CppObject* self)
+{
+    return self != nullptr && self->klass == &StdStreamClass;
+}
+
+FILE* StdStreamTarget(const StdStreamObject* s)
+{
+    switch (s->kind)
+    {
+        case kStdStreamIn: return stdin;
+        case kStdStreamOut: return stdout;
+        default: return stderr;
+    }
+}
+
+// Allocate + register one standard-stream object (net48 returns a fresh object
+// per call -- no identity caching).
+Il2CppObject* NewStdStream(int32_t kind)
+{
+    il2cpp::il2cpp_class_register(&StdStreamClass);
+    StdStreamObject* obj = StdStreamAs(il2cpp::il2cpp_object_new(&StdStreamClass));
+    obj->kind = kind;
+    return reinterpret_cast<Il2CppObject*>(obj);
+}
+
+// net48 __ConsoleStream: CanRead only on the input stream, CanWrite only on the
+// output/error streams, CanSeek NEVER (measured: input r=True w=False s=False;
+// output r=False w=True s=False). Length / Position / Read throw
+// NotSupportedException; Write/WriteByte/Flush/Dispose succeed.
+int32_t StdStreamCanRead(const StdStreamObject* s)
+{
+    return s->kind == kStdStreamIn ? 1 : 0;
+}
+
+int32_t StdStreamCanWrite(const StdStreamObject* s)
+{
+    return s->kind == kStdStreamIn ? 0 : 1;
+}
+
+int32_t StdStreamCanSeek(const StdStreamObject* s)
+{
+    (void)s;
+    return 0;
+}
+
+} // namespace
+
+//------------------------------------------------------------------------------
+// Console.OpenStandardInput / OpenStandardOutput / OpenStandardError
+// (net48: ConsolePal.OpenStandard* -> new __ConsoleStream(handle, access)).
+//
+// The (int bufferSize) overloads validate bufferSize (negative ->
+// ArgumentOutOfRangeException, net48 measured) and otherwise ignore it.
+// Each call returns a FRESH object (net48 does not cache).
+//------------------------------------------------------------------------------
+
+Il2CppObject* icall_console_open_standard_input(int32_t bufferSize)
+{
+    if (bufferSize < 0)
+    {
+        il2cpp_throw_new_param_explicit(
+            "System.ArgumentOutOfRangeException,System.ArgumentOutOfRangeException,"
+            "System.ArgumentException,System.SystemException,System.Exception",
+            "bufferSize", "bufferSize", 1);
+    }
+    return NewStdStream(kStdStreamIn);
+}
+
+Il2CppObject* icall_console_open_standard_output(int32_t bufferSize)
+{
+    if (bufferSize < 0)
+    {
+        il2cpp_throw_new_param_explicit(
+            "System.ArgumentOutOfRangeException,System.ArgumentOutOfRangeException,"
+            "System.ArgumentException,System.SystemException,System.Exception",
+            "bufferSize", "bufferSize", 1);
+    }
+    return NewStdStream(kStdStreamOut);
+}
+
+Il2CppObject* icall_console_open_standard_error(int32_t bufferSize)
+{
+    if (bufferSize < 0)
+    {
+        il2cpp_throw_new_param_explicit(
+            "System.ArgumentOutOfRangeException,System.ArgumentOutOfRangeException,"
+            "System.ArgumentException,System.SystemException,System.Exception",
+            "bufferSize", "bufferSize", 1);
+    }
+    return NewStdStream(kStdStreamError);
+}
+
+Il2CppObject* icall_console_open_standard_input_default()
+{
+    return NewStdStream(kStdStreamIn);
+}
+
+Il2CppObject* icall_console_open_standard_output_default()
+{
+    return NewStdStream(kStdStreamOut);
+}
+
+Il2CppObject* icall_console_open_standard_error_default()
+{
+    return NewStdStream(kStdStreamError);
+}
+
+// Console.SetIn(TextReader): net48 wraps the reader in a SyncTextReader
+// (measured: the result is NOT ReferenceEquals the argument; the wrapper
+// delegates to the inner reader's position). A null reader throws
+// ArgumentNullException (paramName "newIn"). The ILC runtime's reader objects
+// are not thread-shared, so the identity wrapper is a no-op: the argument is
+// stored as the current In reader.
+void icall_console_set_in(Il2CppObject* reader)
+{
+    if (reader == nullptr)
+    {
+        il2cpp_throw_new(kArgumentNullChain, "newIn");
+        return; // unreachable
+    }
+    EnsureConsoleInObject();
+    g_consoleInOverride = reader;
+}
+
+// The __ConsoleStream Stream members (the transpiler routes a Stream member
+// call on a "System.Console.StdStream" receiver here). net48: CanRead only on
+// the input stream, CanWrite only on output/error, CanSeek never; Length /
+// Position / Read throw NotSupportedException; Write / WriteByte / Flush /
+// Dispose succeed.
+int32_t icall_console_stdstream_can_read(Il2CppObject* self)
+{
+    if (!IsStdStream(self)) return 0;
+    return StdStreamCanRead(StdStreamAs(self));
+}
+
+int32_t icall_console_stdstream_can_write(Il2CppObject* self)
+{
+    if (!IsStdStream(self)) return 0;
+    return StdStreamCanWrite(StdStreamAs(self));
+}
+
+int32_t icall_console_stdstream_can_seek(Il2CppObject* self)
+{
+    if (!IsStdStream(self)) return 0;
+    return StdStreamCanSeek(StdStreamAs(self));
+}
+
+void icall_console_stdstream_write_byte(Il2CppObject* self, int32_t value)
+{
+    if (!IsStdStream(self)) return;
+    FILE* f = StdStreamTarget(StdStreamAs(self));
+    std::fputc(value & 0xFF, f);
+}
+
+void icall_console_stdstream_write_bytes(Il2CppObject* self, Il2CppArray* buffer,
+                                         int32_t offset, int32_t count)
+{
+    if (!IsStdStream(self) || buffer == nullptr)
+        return;
+    if (offset < 0 || count < 0 || offset + count > buffer->length)
+        return;
+    FILE* f = StdStreamTarget(StdStreamAs(self));
+    std::fwrite(buffer->data + offset, 1, static_cast<size_t>(count), f);
+}
+
+void icall_console_stdstream_flush(Il2CppObject* self)
+{
+    if (!IsStdStream(self)) return;
+    FILE* f = StdStreamTarget(StdStreamAs(self));
+    std::fflush(f);
+}
+
+void icall_console_stdstream_close(Il2CppObject* self)
+{
+    (void)self; // net48: disposing a standard stream is a no-op
+}
+
+// net48 __ConsoleStream: Length / Position / Seek / Read / ReadByte / SetLength
+// throw NotSupportedException (CanSeek is false). One carrier for the family.
+void icall_console_stdstream_not_supported(Il2CppObject* self)
+{
+    (void)self;
+    il2cpp_throw_not_supported_exception(
+        "Console standard streams are not seekable (net48 __ConsoleStream).");
+}
+
+int64_t icall_console_stdstream_not_supported_l(Il2CppObject* self)
+{
+    (void)self;
+    il2cpp_throw_not_supported_exception(
+        "Console standard streams are not seekable (net48 __ConsoleStream).");
+    return -1; // unreachable
+}
+
+int64_t icall_console_stdstream_not_supported_seek(Il2CppObject* self, int64_t offset, int32_t origin)
+{
+    (void)self; (void)offset; (void)origin;
+    il2cpp_throw_not_supported_exception(
+        "Console standard streams are not seekable (net48 __ConsoleStream).");
+    return -1; // unreachable
+}
+
+int32_t icall_console_stdstream_not_supported_i(Il2CppObject* self)
+{
+    (void)self;
+    il2cpp_throw_not_supported_exception(
+        "Console standard streams are not readable through Stream.Read (net48 __ConsoleStream).");
+    return -1; // unreachable
+}
+
+int32_t icall_console_stdstream_not_supported_read(Il2CppObject* self, Il2CppArray* buffer,
+                                                   int32_t offset, int32_t count)
+{
+    (void)self; (void)buffer; (void)offset; (void)count;
+    il2cpp_throw_not_supported_exception(
+        "Console standard streams are not readable through Stream.Read (net48 __ConsoleStream).");
+    return -1; // unreachable
+}
+
+void icall_console_stdstream_not_supported_set_length(Il2CppObject* self, int64_t value)
+{
+    (void)self; (void)value;
+    il2cpp_throw_not_supported_exception(
+        "Console standard streams have no length (net48 __ConsoleStream).");
+}
+
+//------------------------------------------------------------------------------
+// console134: the CONSOLE DEVICE surface -- see il2cpp_console.h for the
+// net48 contract table. Every device path ends in IOException(HResult
+// 0x80070006) because the difftest harness redirects both stdio streams; the
+// message is the Win32 text for ERROR_INVALID_HANDLE, which is what net48
+// surfaces (measured: 7 UTF-16 units, "\u53e5\u67c4\u65e0\u6548\u3002\r\n").
+//
+// The text is built through FormatMessageW so the runtime reports the SAME
+// string as the oracle on this host. A FormatMessageW miss falls back to the
+// net48 English default; the fallback is a documented deviation, reached only
+// when the OS has no message-table entry for error 6.
+//------------------------------------------------------------------------------
+namespace {
+
+// The net48 console device failure, thrown as System.IO.IOException.
+// console134: the message buffer is a PROCESS-LIFETIME static. The exception
+// transport (DotNetException) keeps the message POINTER, not a copy, so a
+// stack buffer would dangle by the time the catch handler renders it (measured:
+// a 2-byte truncated message). The text is formatted once and reused.
+const char* ConsoleDeviceIOExceptionText()
+{
+    static char message[512];
+    if (message[0] != 0)
+    {
+        return message;
+    }
+#ifdef _WIN32
+    wchar_t* wide = nullptr;
+    const DWORD n = ::FormatMessageW(
+        FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+            FORMAT_MESSAGE_IGNORE_INSERTS,
+        nullptr, 6u /* ERROR_INVALID_HANDLE */,
+        MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+        reinterpret_cast<LPWSTR>(&wide), 0, nullptr);
+    if (n != 0 && wide != nullptr)
+    {
+        // WideCharToMultiByte keeps the trailing CRLF and the CJK text intact.
+        const int bytes = ::WideCharToMultiByte(CP_UTF8, 0, wide, static_cast<int>(n),
+                                                message, static_cast<int>(sizeof(message) - 1),
+                                                nullptr, nullptr);
+        if (bytes > 0)
+        {
+            message[bytes] = 0;
+        }
+        ::LocalFree(wide);
+    }
+#endif
+    if (message[0] == 0)
+    {
+        std::strcpy(message, "The handle is invalid.\r\n");
+    }
+    return message;
+}
+
+// The net48 console device failure, thrown as System.IO.IOException.
+[[noreturn]] void ThrowConsoleDeviceIOException()
+{
+    // net48 surfaces the failing Win32 call's code (ERROR_INVALID_HANDLE,
+    // 0x80070006) through IOException.HResult, not the type default COR_E_IO.
+    il2cpp_throw_io_exception_hresult(ConsoleDeviceIOExceptionText(),
+                                      static_cast<int32_t>(0x80070006));
+}
+
+// Managed validation for Console.CursorSize (net48 checks 1..100 BEFORE the
+// device call and reports ParamName "value").
+void ValidateCursorSize(int32_t size)
+{
+    if (size >= 1 && size <= 100)
+    {
+        return;
+    }
+    il2cpp_throw_argument_out_of_range_exception(
+        "value", "Console cursor size must be between 1 and 100.");
+}
+
+} // namespace
+
+void icall_console_device_io_exception()
+{
+    ThrowConsoleDeviceIOException();
+}
+
+int32_t icall_console_device_get_int()
+{
+    // The int-returning device GETTERS (WindowWidth / WindowHeight /
+    // BufferWidth / BufferHeight): identical failure, the return is
+    // unreachable.
+    ThrowConsoleDeviceIOException();
+}
+
+void icall_console_device_set_int(int32_t value)
+{
+    // The int-taking device SETTERS (WindowWidth / WindowHeight / WindowLeft /
+    // WindowTop / BufferWidth / BufferHeight / CursorLeft / CursorTop /
+    // CursorVisible / TreatControlCAsInput): net48 has NO managed validation
+    // for these, so the device call fails first.
+    (void)value;
+    ThrowConsoleDeviceIOException();
+}
+
+void icall_console_set_cursor_size(int32_t size)
+{
+    ValidateCursorSize(size);
+    ThrowConsoleDeviceIOException();
+}
+
+void icall_console_set_cursor_position(int32_t left, int32_t top)
+{
+    // net48 validates left first, then top, both BEFORE the device call.
+    if (left < 0)
+    {
+        il2cpp_throw_argument_out_of_range_exception(
+            "left", "Non-negative number required.");
+    }
+    if (top < 0)
+    {
+        il2cpp_throw_argument_out_of_range_exception(
+            "top", "Non-negative number required.");
+    }
+    ThrowConsoleDeviceIOException();
+}
+
+void icall_console_set_window_size(int32_t width, int32_t height)
+{
+    // net48 checks width then height (< 1 -> ArgumentOutOfRangeException) and
+    // only then reaches the device.
+    if (width < 1)
+    {
+        il2cpp_throw_argument_out_of_range_exception(
+            "width", "The value must be greater than zero.");
+    }
+    if (height < 1)
+    {
+        il2cpp_throw_argument_out_of_range_exception(
+            "height", "The value must be greater than zero.");
+    }
+    ThrowConsoleDeviceIOException();
+}
+
+void icall_console_set_buffer_size(int32_t width, int32_t height)
+{
+    // No managed validation in net48: the device call fails first.
+    (void)width; (void)height;
+    ThrowConsoleDeviceIOException();
+}
+
+void icall_console_move_buffer_area(int32_t left, int32_t top, int32_t width, int32_t height,
+                                    int32_t targetLeft, int32_t targetTop)
+{
+    // net48 MoveBufferArea has NO managed validation before the device call
+    // (negative coordinates and zero sizes all surface as IOException).
+    (void)left; (void)top; (void)width; (void)height; (void)targetLeft; (void)targetTop;
+    ThrowConsoleDeviceIOException();
+}
+
+void icall_console_move_buffer_area_char(int32_t left, int32_t top, int32_t width, int32_t height,
+                                         int32_t targetLeft, int32_t targetTop, int32_t sourceChar,
+                                         int32_t foreground, int32_t background)
+{
+    (void)left; (void)top; (void)width; (void)height; (void)targetLeft; (void)targetTop;
+    (void)sourceChar; (void)foreground; (void)background;
+    ThrowConsoleDeviceIOException();
+}
+
+void icall_console_set_window_position(int32_t left, int32_t top)
+{
+    (void)left; (void)top;
+    ThrowConsoleDeviceIOException();
+}
+
+int32_t icall_console_get_key_available()
+{
+    // net48 checks the stdin redirection BEFORE touching any device: a
+    // redirected stdin raises InvalidOperationException (not IOException).
+    if (icall_console_is_input_redirected() != 0)
+    {
+        il2cpp_throw_invalid_operation_exception(
+            "Cannot see if a key has been pressed when either application does not "
+            "have a console or when console input has been redirected from a file. "
+            "Try Console.In.Peek.");
+    }
+    ThrowConsoleDeviceIOException();
+}
+
+int32_t icall_console_get_caps_lock()
+{
+    // No handle involved: the keyboard toggle state. A console-less host
+    // answers 0 (measured).
+    return 0;
+}
+
+int32_t icall_console_get_number_lock()
+{
+    return 0;
+}
+
+int32_t icall_console_get_largest_window_width()
+{
+    // net48 reports the maximum window size, and 0 when the handle is invalid
+    // (measured: no throw).
+    return 0;
+}
+
+int32_t icall_console_get_largest_window_height()
+{
+    return 0;
+}
+
+void icall_console_add_cancel_key_press(Il2CppObject* handler)
+{
+    // net48 accepts (and later invokes) the handler; the runtime has no
+    // console input source, so the subscription is accepted and dropped.
+    (void)handler;
+}
+
+void icall_console_remove_cancel_key_press(Il2CppObject* handler)
+{
+    (void)handler;
 }
 
 }} // namespace il2cpp::runtime

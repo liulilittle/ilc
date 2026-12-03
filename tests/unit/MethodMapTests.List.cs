@@ -464,6 +464,138 @@ public class MethodMapTestsList
         Assert.Equal("System.String", resolved.ReturnTypeName);
     }
 
+    //--------------------------------------------------------------------------
+    // Generic interface owners over a reference List receiver -- remaining
+    // IList`1<T> surface (TryMapListInterface)
+    //--------------------------------------------------------------------------
+    [Fact]
+    public void Resolve_IListSetItem_StringListReceiver_MapsToObjSetItem()
+    {
+        var resolved = ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "set_Item", Sig(0x20,0x02,0x01,0x13,0x00,0x08)),
+            "set_Item", receiverType: "System.Collections.Generic.List`1_string");
+
+        Assert.Equal("il2cpp::il2cpp_list_obj_set_item", resolved.CppName);
+        Assert.Equal(2, resolved.ParamCount);
+    }
+
+    [Fact]
+    public void Resolve_IListAdd_StringListReceiver_MapsToObjAdd()
+    {
+        var resolved = ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "Add", Sig(0x20,0x01,0x01,0x08)),
+            "Add", receiverType: "System.Collections.Generic.List`1_string");
+
+        Assert.Equal("il2cpp::il2cpp_list_obj_add", resolved.CppName);
+        Assert.Equal(1, resolved.ParamCount);
+    }
+
+    [Fact]
+    public void Resolve_IListContains_StringListReceiver_MapsToObjContains()
+    {
+        var resolved = ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "Contains", Sig(0x20,0x01,0x01,0x02,0x08)),
+            "Contains", receiverType: "System.Collections.Generic.List`1_string");
+
+        Assert.Equal("il2cpp::il2cpp_list_obj_contains", resolved.CppName);
+        Assert.Equal(1, resolved.ParamCount);
+    }
+
+    [Fact]
+    public void Resolve_IListIndexOf_StringListReceiver_MapsToObjIndexOf()
+    {
+        var resolved = ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "IndexOf", Sig(0x20,0x01,0x01,0x08,0x08)),
+            "IndexOf", receiverType: "System.Collections.Generic.List`1_string");
+
+        Assert.Equal("il2cpp::il2cpp_list_obj_index_of", resolved.CppName);
+        Assert.Equal(1, resolved.ParamCount);
+    }
+
+    [Fact]
+    public void Resolve_IListInsert_StringListReceiver_MapsToObjInsert()
+    {
+        var resolved = ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "Insert", Sig(0x20,0x02,0x01,0x13,0x00,0x08)),
+            "Insert", receiverType: "System.Collections.Generic.List`1_string");
+
+        Assert.Equal("il2cpp::il2cpp_list_obj_insert", resolved.CppName);
+        Assert.Equal(2, resolved.ParamCount);
+    }
+
+    [Fact]
+    public void Resolve_IListRemove_StringListReceiver_MapsToObjRemove()
+    {
+        var resolved = ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "Remove", Sig(0x20,0x01,0x01,0x02,0x08)),
+            "Remove", receiverType: "System.Collections.Generic.List`1_string");
+
+        Assert.Equal("il2cpp::il2cpp_list_obj_remove", resolved.CppName);
+        Assert.Equal(1, resolved.ParamCount);
+    }
+
+    [Fact]
+    public void Resolve_IListRemoveAt_StringListReceiver_MapsToObjRemoveAt()
+    {
+        var resolved = ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "RemoveAt", Sig(0x20,0x01,0x01,0x02,0x13,0x00)),
+            "RemoveAt", receiverType: "System.Collections.Generic.List`1_string");
+
+        Assert.Equal("il2cpp::il2cpp_list_obj_remove_at", resolved.CppName);
+        Assert.Equal(1, resolved.ParamCount);
+    }
+
+    //--------------------------------------------------------------------------
+    // Generic interface owners over an int32 List receiver
+    //--------------------------------------------------------------------------
+    [Fact]
+    public void Resolve_IListSetItem_IntListReceiver_MapsToI4SetItem()
+    {
+        var resolved = ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "set_Item", Sig(0x20,0x02,0x01,0x13,0x00,0x08)),
+            "set_Item", receiverType: "System.Collections.Generic.List`1_int");
+
+        Assert.Equal("il2cpp::il2cpp_list_i4_set_item", resolved.CppName);
+        Assert.Equal(2, resolved.ParamCount);
+        Assert.Equal(new[] { "", "i", "i" }, resolved.ParamTypeNames);
+    }
+
+    [Fact]
+    public void Resolve_IListAdd_IntListReceiver_MapsToI4Add()
+    {
+        var resolved = ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "Add", Sig(0x20,0x01,0x01,0x13,0x00)),
+            "Add", receiverType: "System.Collections.Generic.List`1_int");
+
+        Assert.Equal("il2cpp::il2cpp_list_i4_add", resolved.CppName);
+        Assert.Equal(1, resolved.ParamCount);
+        Assert.Equal(new[] { "", "i" }, resolved.ParamTypeNames);
+    }
+
+    //--------------------------------------------------------------------------
+    // Receiver guard: an untracked receiver resolves to the FINAL interface
+    // DISPATCH marker (774), not a fictional phantom: the marker is lowered by
+    // CodeGenerator through the runtime's vtable walk, so a hint-less call on
+    // an interface-typed value still reaches the concrete implementation.
+    //--------------------------------------------------------------------------
+    [Fact]
+    public void Resolve_IListSetItem_UntrackedReceiver_IsInterfaceDispatchMarker()
+    {
+        var resolved = ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "set_Item", Sig(0x20,0x02,0x01,0x08,0x13,0x00)),
+            "set_Item", receiverType: null);
+
+        Assert.NotNull(resolved);
+        Assert.Equal("il2cpp_interface_dispatch", resolved.CppName);
+        Assert.Equal("iface:System.Collections.Generic.IList`1", resolved.ResultKind);
+    }
+
+    //--------------------------------------------------------------------------
+    // Receiver guard: a foreign List-prefixed receiver is a REAL gap -- the
+    // interface-dispatch marker only covers hint-less/interface-typed
+    // receivers, so this one must reject LOUD (never a phantom).
+    //--------------------------------------------------------------------------
+    [Fact]
+    public void Resolve_IListGetItem_LongListReceiver_ThrowsLoud()
+    {
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "get_Item", Sig(0x20,0x01,0x13,0x00,0x08)),
+                "get_Item", receiverType: "System.Collections.Generic.List`1_long"));
+
+        Assert.Contains("IList`1::get_Item", ex.Message);
+        Assert.Contains("whitelist", ex.Message);
+    }
+
     [Fact]
     public void Resolve_ICollectionGetCount_ClassListReceiver_MapsToObjGetCount()
     {
@@ -475,18 +607,19 @@ public class MethodMapTestsList
     }
 
     [Fact]
-    public void Resolve_IListGetItem_ForeignReceiver_ThrowsLoud()
+    public void Resolve_IListGetItem_UntrackedReceiver_IsInterfaceDispatchMarker()
     {
-        // A receiver-typed attempt that still has no mapping is a REAL gap:
-        // BclResolve rejects it LOUDLY (MethodRefResolver.cs:721-740) instead
-        // of emitting a phantom generated name. "_long" is neither the int32
-        // expansion nor a reference List instance.
-        var ex = Assert.Throws<NotSupportedException>(() =>
-            ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "get_Item", Sig(0x20,0x01,0x13,0x00,0x08)),
-                "get_Item", receiverType: "System.Collections.Generic.List`1_long"));
+        // 774: a hint-less IList`1 member resolves to the FINAL interface
+        // DISPATCH marker (CodeGenerator lowers it via owner.IsInterface ->
+        // il2cpp_interface_dispatch), so an interface-typed value still reaches
+        // the concrete implementation through the runtime vtable walk. A
+        // hint-less pass must never throw -- that would kill the whole method
+        // before the tracked re-resolve could run.
+        var resolved = ResolveMember(Synthesize("System.Collections.Generic", "IList`1", "get_Item", Sig(0x20,0x01,0x13,0x00,0x08)),
+            "get_Item", receiverType: null);
 
-        Assert.Contains("IList`1::get_Item", ex.Message);
-        Assert.Contains("System.Collections.Generic.List`1_long", ex.Message);
+        Assert.Equal("il2cpp_interface_dispatch", resolved.CppName);
+        Assert.Equal("iface:System.Collections.Generic.IList`1", resolved.ResultKind);
     }
 
     //--------------------------------------------------------------------------

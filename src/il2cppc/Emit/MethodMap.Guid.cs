@@ -88,6 +88,30 @@ public static partial class MethodRefResolver
                 return ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x11
                     ? I("il2cpp::il2cpp_guid_parse", 2, true, false, false, new[] { "s", "g" })
                     : null;
+            // static Guid ParseExact(string input, string format) -> Guid
+            // (轮 111). The runtime core validates the single-character
+            // format (D/N/B/P/X, case-insensitive) against the input's exact
+            // shape; the X form removes every whitespace code unit first
+            // (net48 probe). Failure throws FormatException / ANE; the result
+            // carries the "guid" value-type marker.
+            case "ParseExact":
+                if (ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x0E)
+                    return I("il2cpp::il2cpp_guid_parse_exact_strict", 2, true, false, false,
+                        new[] { "s", "s" }, "guid");
+                throw new NotSupportedException(
+                    $"LOUD whitelist (net48 has no such overload): Guid.ParseExact arity {ps.Length} -- net48 has only " +
+                    "ParseExact(string, string) [Reference Source guid.cs:1207]");
+            // static bool TryParseExact(string input, string format, out Guid)
+            // (轮 111). The out slot is the managed local's ADDRESS (the ""
+            // passthrough, the TryParse out-slot precedent); a failure returns
+            // false and leaves the slot untouched (verify-then-mutate).
+            case "TryParseExact":
+                if (ps.Length == 3 && ps[0] == 0x0E && ps[1] == 0x0E && ps[2] == 0x11)
+                    return I("il2cpp::il2cpp_guid_try_parse_exact", 3, true, false, false,
+                        new[] { "s", "s", "g" });
+                throw new NotSupportedException(
+                    $"LOUD whitelist (net48 has no such overload): Guid.TryParseExact arity {ps.Length} -- net48 has only " +
+                    "TryParseExact(string, string, out Guid) [Reference Source guid.cs:1431]");
             // static bool op_Equality(Guid, Guid): the C# == operator. Both
             // Guid operands carry the "g" cast like the Equals receiver
             // (each is the address expression of a 16-byte value slot --
@@ -186,6 +210,15 @@ public static partial class MethodRefResolver
                         || (ps[0] == 0x09 && ps[1] == 0x07 && ps[2] == 0x07)))
                     return I("il2cpp::il2cpp_guid_ctor_components", 11, false, false, true,
                         new[] { "g", "i", "i", "i", "i", "i", "i", "i", "i", "i", "i", "i" });
+                // net48 Guid(int a, short b, short c, byte[] d) (guid.cs:115)
+                // -- the 4-argument component ctor (轮 111). 'd' must hold
+                // EXACTLY 8 bytes (null -> ArgumentNullException "d", other
+                // lengths -> ArgumentException). Distinct from the 11-argument
+                // form above (ps.Length 4 vs 11) and from the byte[16] ctor
+                // (ps[3] 0x05 vs 0x1D).
+                if (ps.Length == 4 && ps[0] == 0x08 && ps[1] == 0x06 && ps[2] == 0x06 && ps[3] == 0x1D)
+                    return I("il2cpp::il2cpp_guid_ctor_components8", 4, false, false, true,
+                        new[] { "g", "i", "i", "i", "a" });
                 return null;
             default: return null;
         }

@@ -104,6 +104,29 @@ public static partial class MethodRefResolver
                 return null;
             case "System.Collections.IEnumerator":
                 // IEnumerator members on the snapshot enumerator object.
+                // 轮 131: the Hashtable enumerator (tracked "System.Collections.
+                // Hashtable+Enumerator") -- MoveNext / Reset / get_Current ride
+                // the hashtable enumerator icalls.
+                if (receiverType == "System.Collections.Hashtable+Enumerator")
+                {
+                    switch (name)
+                    {
+                        case "MoveNext":
+                            if (count == 0)
+                                return I("il2cpp::runtime::icall_hashtable_enumerator_move_next", 0, true, false, true, new[] { "" });
+                            return null;
+                        case "Reset":
+                            if (count == 0)
+                                return I("il2cpp::runtime::icall_hashtable_enumerator_reset", 0, false, false, true, new[] { "" });
+                            return null;
+                        case "get_Current":
+                            if (count == 0)
+                                return I("il2cpp::runtime::icall_hashtable_enumerator_get_current", 0, true, true, true, new[] { "" });
+                            return null;
+                        default:
+                            return null;
+                    }
+                }
                 if (receiverType == "System.Collections.SortedList.Enumerator")
                 {
                     switch (name)
@@ -184,6 +207,72 @@ public static partial class MethodRefResolver
                 if (receiverType == "System.Collections.Generic.List`1.Enumerator"
                     || (receiverType != null && receiverType.StartsWith("System.Collections.Generic.List`1.Enumerator_", StringComparison.Ordinal)))
                     return TryMapListEnumerator(owner, name, ps, count, genArgs, receiverType);
+                // 轮 128: the System.CharEnumerator object (String.GetEnumerator
+                // result). MoveNext advances the cursor; get_Current returns the
+                // char16_t VALUE (int32 carrier) and throws
+                // InvalidOperationException outside the walk; Reset rewinds.
+                if (receiverType == "System.CharEnumerator")
+                {
+                    switch (name)
+                    {
+                        case "MoveNext":
+                            if (count == 0)
+                                return I("il2cpp::runtime::il2cpp_char_enumerator_move_next", 0, true, false, true, new[] { "" });
+                            return null;
+                        case "get_Current":
+                            if (count == 0)
+                                return I("il2cpp::runtime::il2cpp_char_enumerator_get_current", 0, true, false, true, new[] { "" },
+                                    resultKind: "c");
+                            return null;
+                        case "Reset":
+                            if (count == 0)
+                                return I("il2cpp::runtime::il2cpp_char_enumerator_reset", 0, false, false, true, new[] { "" });
+                            return null;
+                        default:
+                            return null;
+                    }
+                }
+                return null;
+            default:
+                return null;
+        }
+    }
+
+    // 轮 128: System.CharEnumerator -- the String.GetEnumerator result.
+    // csc emits the members DIRECTLY on this concrete type (not through
+    // IEnumerator), so the owner dispatch reaches here. Semantics: MoveNext
+    // advances (first call -> index 0); get_Current returns the char16_t VALUE
+    // (int32 carrier, ResultKind "c") and throws InvalidOperationException
+    // before the first MoveNext / after exhaustion; Reset rewinds.
+    private static ResolvedMethod? TryMapCharEnumerator(string owner, string name, byte[] ps, int count)
+    {
+        switch (name)
+        {
+            case "MoveNext":
+                if (count == 0)
+                    return I("il2cpp::runtime::il2cpp_char_enumerator_move_next", 0, true, false, true, new[] { "" });
+                return null;
+            case "get_Current":
+                if (count == 0)
+                    return I("il2cpp::runtime::il2cpp_char_enumerator_get_current", 0, true, false, true, new[] { "" },
+                        resultKind: "c");
+                return null;
+            case "Reset":
+                if (count == 0)
+                    return I("il2cpp::runtime::il2cpp_char_enumerator_reset", 0, false, false, true, new[] { "" });
+                return null;
+            // 轮204: Clone() -> MemberwiseClone (netcore CharEnumerator.cs:19 --
+            // the enumerator is a shallow copy: same char[] snapshot reference +
+            // the same cursor). The runtime's generic shallow-copy icall serves
+            // it. Dispose() -> no-op: net48/netcore only null the string field,
+            // and this model's enumerator is already a self-contained snapshot.
+            case "Clone":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_object_memberwise_clone", 0, true, true, true, new[] { "" });
+                return null;
+            case "Dispose":
+                if (count == 0)
+                    return I("il2cpp::runtime::il2cpp_char_enumerator_dispose", 0, false, false, true, new[] { "" });
                 return null;
             default:
                 return null;
@@ -322,14 +411,23 @@ public static partial class MethodRefResolver
     }
 
     //--------------------------------------------------------------------------
-    // a5reds (strsort_ordinal): System.StringComparer static comparer getters.
-    // get_Ordinal / get_OrdinalIgnoreCase return the runtime singleton objects
-    // (arraysort.cpp; the klass names carry the semantics). The ReturnTypeName
-    // pseudo-types are the dispatch keys for the generic Array.Sort<T> arm
-    // (MethodMap.Array.cs Sort count==2), which routes a comparator argument
-    // to il2cpp_array_sort_icomparer instead of the Comparison<T> delegate
-    // sort. Compare(string,string) callvirt on the concrete type is NOT wired
-    // (out of the two-red scope; the sort surface is the reachable path).
+    // System.StringComparer -- the static getters AND the instance
+    // Compare/Equals/GetHashCode surface (nb113).
+    //
+    // The getters return the runtime singleton objects (arraysort.cpp; the
+    // klass names carry the semantics). The ReturnTypeName pseudo-types are
+    // the dispatch keys for the generic Array.Sort<T> arm (MethodMap.Array.cs
+    // Sort count==2) AND for the instance callvirt surface below: Roslyn
+    // declares Compare/Equals/GetHashCode on the ABSTRACT base
+    // System.StringComparer, so the MemberRef owner is the base class while
+    // the receiver hint is the concrete singleton type -- the runtime then
+    // dispatches on the receiver's klass NAME (il2cpp_string_comparer_*).
+    //
+    // Both overloads of each member (object,Object) and (string,string) route
+    // to the SAME runtime entry: the icall dispatches on the runtime argument
+    // types (a string pair takes the collation path, a null pair the null
+    // ordering, a foreign second operand the net48 ArgumentException), which
+    // is exactly net48's behaviour.
     //--------------------------------------------------------------------------
     private static ResolvedMethod? TryMapStringComparer(string owner, string name, byte[] ps, int count, byte[]? genArgs,
         string? receiverType, bool receiverIsAddress, string? arg0Type, string? arg1Type)
@@ -346,10 +444,79 @@ public static partial class MethodRefResolver
                     return I("il2cpp::il2cpp_string_comparer_ordinal_ignore_case", 0, true, true, false,
                         returnTypeName: "System.StringComparer.OrdinalIgnoreCase");
                 return null;
+            // nb113: the culture getters. The receiver hint (ReturnTypeName)
+            // stamps the concrete pseudo-type so a follow-up Compare/Equals/
+            // GetHashCode callvirt re-resolves on it; the runtime dispatches on
+            // the singleton's klass name.
+            case "get_CurrentCulture":
+                if (count == 0)
+                    return I("il2cpp::il2cpp_string_comparer_current_culture", 0, true, true, false,
+                        returnTypeName: "System.StringComparer.CurrentCulture");
+                return null;
+            case "get_CurrentCultureIgnoreCase":
+                if (count == 0)
+                    return I("il2cpp::il2cpp_string_comparer_current_culture_ignore_case", 0, true, true, false,
+                        returnTypeName: "System.StringComparer.CurrentCultureIgnoreCase");
+                return null;
+            case "get_InvariantCulture":
+                if (count == 0)
+                    return I("il2cpp::il2cpp_string_comparer_invariant_culture", 0, true, true, false,
+                        returnTypeName: "System.StringComparer.InvariantCulture");
+                return null;
+            case "get_InvariantCultureIgnoreCase":
+                if (count == 0)
+                    return I("il2cpp::il2cpp_string_comparer_invariant_culture_ignore_case", 0, true, true, false,
+                        returnTypeName: "System.StringComparer.InvariantCultureIgnoreCase");
+                return null;
+            // nb113: the instance surface. Both arity-2 shapes (object,Object)
+            // and (string,string) share the runtime entry; a receiver hint is
+            // REQUIRED (the runtime dispatches on the receiver's klass name --
+            // a hint-less call cannot pick a collation). The receiver rides
+            // arg0 (inst=true), the two operands follow.
+            case "Compare":
+                if (count == 2 && IsStringComparerReceiver(receiverType))
+                    return I("il2cpp::il2cpp_string_comparer_compare", 2, true, false, true);
+                return null;
+            case "Equals":
+                if (count == 2 && IsStringComparerReceiver(receiverType))
+                    return I("il2cpp::il2cpp_string_comparer_equals", 2, true, false, true);
+                return null;
+            case "GetHashCode":
+                if (count == 1 && IsStringComparerReceiver(receiverType))
+                    return I("il2cpp::il2cpp_string_comparer_hash", 1, true, false, true);
+                return null;
+            // 轮 124: StringComparer.Create(CultureInfo, bool ignoreCase) --
+            // net48 returns a CultureAwareComparer; this runtime models that
+            // kind as the CurrentCulture[IgnoreCase] singletons (arraysort.cpp
+            // System_StringComparer_CurrentCulture*). The culture argument is
+            // dropped (net48's comparer reads the CURRENT culture, not the
+            // argument). The bool is the IR int32 slot ("i"); the result is
+            // stamped with the concrete pseudo-type so the instance
+            // Compare/Equals/GetHashCode callvirt dispatches on the klass name.
+            case "Create":
+                if (count == 2 && ps[0] == 0x12 && ps[1] == 0x02)
+                    return I("il2cpp::il2cpp_string_comparer_create", 2, true, true, false,
+                        new[] { "drop", "i" }, returnTypeName: "System.StringComparer.CurrentCultureIgnoreCase");
+                return null;
             default:
                 return null;
         }
     }
+
+    // The tracked receiver hints of the six modeled StringComparer singletons
+    // (the ReturnTypeName stamps of the getters above) PLUS the abstract base
+    // "System.StringComparer": Roslyn declares Compare/Equals/GetHashCode on
+    // the base, so a call site whose receiver local lost the concrete hint
+    // (e.g. a method parameter typed StringComparer) resolves with the base
+    // type. The runtime then dispatches on the ACTUAL object's klass name --
+    // a real StringComparer instance is always one of the six singletons, so
+    // the dispatch is exact; only a user subclass would be LOUD (its overrides
+    // are not modeled, which is the correct outcome).
+    private static bool IsStringComparerReceiver(string? receiverType) => receiverType is
+        "System.StringComparer"
+        or "System.StringComparer.Ordinal" or "System.StringComparer.OrdinalIgnoreCase"
+        or "System.StringComparer.CurrentCulture" or "System.StringComparer.CurrentCultureIgnoreCase"
+        or "System.StringComparer.InvariantCulture" or "System.StringComparer.InvariantCultureIgnoreCase";
 
     //--------------------------------------------------------------------------
     // TryMapComparer -- D-ICMP-2 (icomparedeep): System.Collections.Comparer,

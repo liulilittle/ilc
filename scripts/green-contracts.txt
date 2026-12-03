@@ -1,4 +1,4 @@
-# W11 green contract set: cases that MUST stay byte-exact GREEN.
+﻿# W11 green contract set: cases that MUST stay byte-exact GREEN.
 #
 # This is the mirror image of scripts/loud-contracts.txt:
 #   loud-contracts.txt  -> every case MUST exit non-zero (a documented rejection)
@@ -364,3 +364,191 @@ probe-typeattrs  # GREEN anchor: Type.Attributes predicate surface
 # pages (GetConsoleOutputCP / GetConsoleCP) with the gb2312 round-trip
 # contract (net48 oracle byte-exact).
 probe-consoleenc  # GREEN anchor: Console encoding surface
+
+# File.GetCreationTime / GetCreationTimeUtc / GetLastAccessTime /
+# GetLastAccessTimeUtc / GetLastWriteTimeUtc and the six setters. net48
+# reports the SAME instant in both flavours with Kind=Local / Kind=Utc, and
+# a MISSING path answers 1601-01-01 00:00 UTC expressed in the requested
+# flavour (Local on a UTC+8 host) instead of throwing. The ticks were right
+# from the first draft; only the Kind bits were missing, because
+# il2cpp_datetime_to_local / _from_local dropped them -- which also made
+# DateTime.ToLocalTime/ToUniversalTime answer Unspecified.
+probe-filetime  # GREEN anchor: File time surface (both flavours + setters)
+
+# DateTime.ToLocalTime / ToUniversalTime -- the KIND-AWARE instance
+# converters. net48 stamps Kind=Local on ToLocalTime and Kind=Utc on
+# ToUniversalTime for every input kind; the runtime's converters forwarded
+# the underlying to_local/from_local result, which carried no kind, so all
+# six input-kind x converter combinations read Unspecified.
+probe-dtkindconv  # GREEN anchor: ToLocalTime/ToUniversalTime Kind stamping
+
+# File factory surface: the nine System.IO.File static members whose net48
+# bodies are pure forwards to a FileStream / StreamReader / StreamWriter ctor
+# (CreateText/AppendText/OpenText/OpenRead/OpenWrite/Create/Open). The
+# factories allocate the object and run the ctor, so the throw-chain contract
+# is inherited rather than duplicated. Pins CanRead/CanWrite per FileAccess
+# (a write-only stream reports CanRead == false even though the backend opens
+# it "r+b"), CreateText's truncate-vs-append behaviour, and OpenText's
+# read-back. SCOPE: the throw-chains themselves are NOT compared -- net48 on
+# this host aborts the process during shutdown after an exception has
+# propagated through one of these stream objects, so they cannot be a byte
+# comparator there (recorded as a probe-scope limit, not a divergence).
+probe-fileopen  # GREEN anchor: File factory surface (9 members) + capability flags
+
+# Console standard-stream surface: the six OpenStandardInput/Output/Error
+# overloads (net48 bodies are `new __ConsoleStream(handle, access)` -- a
+# DISTINCT object per call, capability-limited, non-seekable) plus
+# SetIn(TextReader). Pins the per-kind capability matrix (input r=True
+# w=False s=False; output/error r=False w=True s=False), the per-call object
+# identity (two OpenStandardOutput() results are NOT ReferenceEquals), the
+# negative-bufferSize ArgumentOutOfRangeException, and the NotSupportedException
+# family (Length/Position/Seek/Read). SCOPE: net48 wraps SetIn's argument in a
+# SyncTextReader (Console.In is NOT ReferenceEquals the argument); this runtime
+# stores the reader directly (no thread-shared wrapper) -- a documented model
+# divergence, asserted in the probe as a constant rather than a byte field.
+probe-console-std  # GREEN anchor: Console std streams (6 OpenStandard*) + SetIn
+
+# Console OutputEncoding/InputEncoding setter surface (轮 110). net48 caches the
+# value the getter returns (measured: two consecutive OutputEncoding reads are
+# ReferenceEquals) and the setter accepts any encoding, storing a CLONE of the
+# argument; a null argument throws ArgumentNullException. The ILC runtime stores
+# the argument itself (no thread-shared clone) -- the shared BEHAVIOUR is the
+# code page / WebName face, plus the setter round-trip (an ASCII setter must be
+# visible through the getter, which distinguishes "stored" from "fell back to
+# the active code page"). SCOPE: the host ANSI page (936) TYPE NAME and GBK byte
+# mapping are not modelled (net48: DBCSCodePageEncoding, D6 D0 for U+4E2D;
+# runtime: System.Text.Encoding, 0x81 0x40 lead/trail) -- only the 936 page /
+# web-name face is byte-comparable, the same length-only contract probe-
+# consoleenc already pins.
+probe-consoleenc2  # GREEN anchor: Console encoding getter/setter + null guard
+
+# Guid ParseExact / TryParseExact / 4-arg component ctor (轮 111). net48
+# ParseExact(input, format) picks ONE shape by the single-char format
+# (D/N/B/P/X, case-insensitive); every format except X trims the char.IsWhiteSpace
+# edges, X removes EVERY whitespace code unit from the whole string before
+# matching. The X fields: Data1 must fit 32 bits, Data2/Data3 keep their low
+# 16 bits (0x12345 -> 0x2345), Data4 bytes must fit 8 bits. TryParseExact
+# writes Guid.Empty on every failure (verify-then-mutate does NOT apply).
+# new Guid(int, short, short, byte[]) requires EXACTLY 8 bytes.
+probe-guidex  # GREEN anchor: Guid ParseExact/TryParseExact/ctor(int,short,short,byte[])
+
+# Monitor IsEntered / TryEnter(TimeSpan, ref bool) / Wait(TimeSpan, bool)
+# (轮 111). IsEntered compares the owner thread id (false on a free or
+# other-thread-held monitor; null -> ArgumentNullException). The TimeSpan
+# TryEnter writes the acquire result into the lockTaken flag (an already-true
+# flag throws ArgumentException before the null/timeout checks); the TimeSpan
+# Wait converts ticks with the Wait(TimeSpan) contract and treats exitContext
+# as an exact no-op.
+probe-mon111  # GREEN anchor: Monitor IsEntered/TryEnter(TimeSpan)/Wait(TimeSpan,bool)
+
+# Path 扩展面 (轮 112). GetInvalidFileNameChars (41 个 Windows 非法文件名字
+# 符) / GetInvalidPathChars (36，去掉 :*?\//) 返回 FRESH char[]；GetPathRoot
+# 对 null 返回 null、空串抛 ArgumentException；IsPathRooted 对 null/空串/相对
+# 路径为 false；GetRandomFileName 为 12 字符随机名（点在第 8 位）；
+# GetTempFileName 在临时目录创建 0 字节 tmpXXXX.tmp 并返回全路径。
+probe-pathex  # GREEN anchor: Path invalid chars / GetPathRoot / IsPathRooted / random+temp names
+
+# StringComparer 实例面 + 4 culture getter (轮 113). Compare/Equals/
+# GetHashCode 的 (object,object)/(string,string) 重载共用运行时入口，按 receiver
+# klass 名分派 6 种 collation。Ordinal 返回**原始单元差**（CompareOrdinalHelper：
+# "a" vs "c" -> -2、"ab" vs "a" -> 98、"" vs "a" -> -97），不是夹紧的 -1/0/1；
+# OrdinalIgnoreCase 的 GetHashCode 是**单累加器**（h=5381; h=h*33 ^ (c&~0x20)），
+# 与 Ordinal 的双累加器、与 icall_string_get_hash_code_mode(1) 的双累加器
+# 小写折叠都不同（net48 实测 25 样本）。null 排序 null==null->0、null<-1。
+probe-strcmp113  # GREEN anchor: StringComparer ordinal/culture Compare+Equals+GetHashCode
+
+# 窄整数 GetTypeCode + Parse(string) (轮 114). 6 个窄类型
+# (SByte/Byte/Int16/UInt16/UInt32/UInt64) 的 public 实例 GetTypeCode() 走
+# icall_type_code_of_kind —— 注意该表的 kind 索引（0 SByte..7 UInt64）与
+# NarrowKind（0..5）**不同**，必须显式映射（UInt64 是 7 不是 5）。
+# Parse(string) 的窄类型走 icall_narrow_parse_styles(text, styles=7, kind, 0)
+# （单 IL 实参经 argOrder{0,0} 扩展为两槽）；UInt64 走
+# icall_string_parse_uint64_provider（无符号范围检查）。
+probe-narrowtc114  # GREEN anchor: narrow primitives GetTypeCode + Parse(string)
+
+# Hashtable 8 条 public 面(轮 115):Clone(浅拷贝,新建 entry 节点)、
+# Contains(==ContainsKey)、CopyTo(Array,int)、三个 Is-* 标志、SyncRoot
+# (per-table 稳定私有对象,非 self)、Synchronized(活视图包装器,共享桶数组
+# 与 count)。运行时可扩展点:Hashtable 布局 +syncRoot +source 槽。
+probe-ht115  # GREEN anchor: Hashtable Clone/Contains/flags/SyncRoot/Synchronized
+
+# String.StartsWith/EndsWith(string, bool, CultureInfo)(轮 118). net48 把该
+# 重载折叠为 ordinal 模式(ignoreCase 选 OrdinalIgnoreCase/Ordinal);CultureInfo
+# 参数被丢弃。运行时新增 icall_string_startswith_bool/_endswith_bool。
+probe-s118  # GREEN anchor: StartsWith/EndsWith(string,bool,CultureInfo)
+
+# Boolean/Char/Double/Single.GetTypeCode + Enum.GetHashCode(轮 119). net48
+# TypeCode 常量:Boolean=3 Char=4 Double=14 Single=13;Enum.GetHashCode 经 box
+# 走 valuesemantics 枚举分支(值=hash)。
+probe-tc119  # GREEN anchor: 12 个 primitive GetTypeCode 常量
+probe-enumh119  # GREEN anchor: boxed enum GetHashCode(Int32 + Int64 宽度)
+
+# Environment.set_CurrentDirectory/get_SystemPageSize + System.Object::.ctor()
+# + System.Exception::.ctor()(无参)(轮 120). net48 实测:SystemPageSize=4096;
+# 属性 setter 名 set_CurrentDirectory;无参异常/对象 ctor 为载体 no-op。
+probe-env120  # GREEN anchor: SystemPageSize + CurrentDirectory setter
+probe-ctor120  # GREEN anchor: new Exception() / new object() 载体 no-op
+
+# Thread 的 5 条 core unmapped 面(轮 121). net48 实测:GetHashCode ==
+# ManagedThreadId(main 1/1, worker 3/3,4/4);GetDomain == AppDomain.CurrentDomain;
+# GetDomainID == 1;ApartmentState 属性 getter/setter 语义同 Get/SetApartmentState。
+probe-thread121  # GREEN anchor: Thread GetHashCode/GetDomain/GetDomainID/ApartmentState
+
+# System.Type 的 6 条 core unmapped 面(轮 123). net48 实测:ToString==FullName;
+# GetHashCode 只比一致性(值随 RuntimeType); MemberType TypeInfo=32/NestedType=128;
+# DeclaringType 顶层=null; UnderlyingSystemType ReferenceEquals 自身。
+probe-type123  # GREEN anchor: Type ToString/GetHashCode/MemberType/DeclaringType/UnderlyingSystemType
+
+# System.StringComparer 的 Create(CultureInfo, bool)(core unmapped 闭一轮 124). net48 实测:
+# cmp_aA=0 eq_aA=True hash_a=True hash_aA_eq=True cmp_ab=-1 hash_ab_ne=True eq_ab=False.
+probe-sc124  # GREEN anchor: StringComparer.Create(CultureInfo,bool) 按 ignoreCase 返回 CurrentCulture[IgnoreCase] 单例
+
+# System.Collections.Generic.List`1 的 TrimExcess / AsReadOnly / ConvertAll(core unmapped 闭一轮 125).
+# net48 实测:TrimExcess 阈值 count*10<capacity*9;AsReadOnly 为活视图;ConvertAll 返回新 List.
+probe-list125  # GREEN anchor: List TrimExcess/AsReadOnly/ConvertAll
+
+# System.GC 的 TryStartNoGCRegion 4 重载 / EndNoGCRegion / WaitForFullGCApproach|Complete(core unmapped 闭一轮 126).
+# net48 实测: 首次 EndNoGCRegion 恒抛并消费 region; Wait 返回 NotApplicable(4).
+probe-gc126  # GREEN anchor: GC NoGC-region + full-GC notification
+
+# System.Decimal 的 .ctor(int[]) 四词构造(core unmapped 闭一轮 127).
+# net48 实测: null/length!=4/scale>28/保留位 抛; sign-only 归零.
+probe-dec127  # GREEN anchor: Decimal(int[] bits) ctor
+
+# System.String.GetEnumerator / System.CharEnumerator(core unmapped 闭一轮 128).
+# net48 实测: Current 在 MoveNext 前/末尾后抛 InvalidOperationException.
+probe-str128  # GREEN anchor: String.GetEnumerator
+
+# System.Exception Source/HelpLink 属性(core unmapped 闭一轮 129).
+# net48 实测: 构造后默认 null; set 可写; null receiver setter 抛 NullReferenceException.
+probe-exsrc129  # GREEN anchor: Exception.Source/HelpLink
+
+# System.Exception.GetObjectData(core unmapped 闭一轮 130).
+# net48 实测: 合法调用不抛; null receiver 抛 NullReferenceException.
+probe-exgod130  # GREEN anchor: Exception.GetObjectData
+
+# System.Collections.Hashtable.GetEnumerator / GetObjectData / OnDeserialization (core unmapped 闭一轮 131).
+# net48 实测: 枚举器 live view; 绝对顺序随 bucket 布局不同 (2^n vs 素数), 只比稳定性/对齐.
+probe-ht131  # GREEN anchor: Hashtable.GetEnumerator
+
+# Dictionary`2 ContainsValue/get_Comparer/GetObjectData/OnDeserialization (轮 132).
+# 注意: owner 级臂, wiring 探针只报泛型定义名 ⇒ 不改变 unmapped 计数.
+probe-dict132  # GREEN anchor: Dictionary`2 remaining surface
+
+# System.Convert.ChangeType 四条 (轮 133).
+# net48 实测: null->String 返 null; TypeCode.Object 为恒等; provider 被忽略(文档化偏差).
+probe-conv133  # GREEN anchor: Convert.ChangeType
+
+# System.Console device surface (轮 134): 24 unmapped members.
+# net48: IOException(0x80070006) after managed validation; KeyAvailable IOE; lock keys 0.
+probe-cons134  # GREEN anchor: Console device surface
+
+# System.Threading.Thread 21 条 (轮 135).
+# net48: Abort 不抛; Suspend/Resume/ResetAbort/CompressedStack 抛; culture/principal 线程槽.
+probe-thread135  # GREEN anchor: Thread unmapped surface
+
+# System.Threading.Thread local-data-slot 6 条 (轮 136).
+# net48: 新 slot 不重复; named slot reference-stable 且首次 get 创建; null key ANE("key"); null slot AOE; 两 slot 独立.
+probe-thread136  # GREEN anchor: Thread data slots
+probe-encoding137  # GREEN anchor: Encoding remaining surface (轮 137)
+probe-filestream138  # GREEN anchor: FileStream remaining surface (轮 138)

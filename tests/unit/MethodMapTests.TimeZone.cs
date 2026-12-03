@@ -235,15 +235,16 @@ public class MethodMapTimeZoneTests
     }
 
     //--------------------------------------------------------------------------
-    // Dispatch miss within the domain -- falls back to the generated-name path
+    // Dispatch miss within the domain -- LOUD, never a generated-name phantom
     //--------------------------------------------------------------------------
     [Fact]
-    public void Resolve_TimeZoneInfo_UnwiredMember_FallsBackToGeneratedName()
+    public void Resolve_TimeZoneInfo_UnwiredMember_IsLoudWhitelist()
     {
-        var resolved = ResolveMember(Synthesize("System", "TimeZoneInfo", "Frobnicate", Sig(0x1C, 0)), "Frobnicate");
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("System", "TimeZoneInfo", "Frobnicate", Sig(0x1C, 0)), "Frobnicate"));
 
-        Assert.StartsWith("System_TimeZoneInfo_Frobnicate_", resolved.CppName);
-        Assert.Matches("^[A-Za-z_][A-Za-z0-9_]*$", resolved.CppName);
+        Assert.Contains("System.TimeZoneInfo.Frobnicate", ex.Message);
+        Assert.Contains("whitelist", ex.Message);
     }
 
     //--------------------------------------------------------------------------

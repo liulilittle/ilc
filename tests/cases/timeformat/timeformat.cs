@@ -26,9 +26,9 @@
 // Deliberately OUT of scope (would diverge or fail to transpile):
 //   * the round-trip/RFC/universal singles "O"/"R"/"u"/"U" ARE now wired
 //     (D-FMT-1 fix, 2026-08-12: ISO8601 round-trip / RFC1123 / universal
-//     sortable / universal full); "O" emits the Unspecified-kind form (no
-//     Kind suffix -- the runtime tracks no DateTime Kind), "U" converts to
-//     UTC via the local offset (net48 ToUniversalTime of Unspecified);
+//     sortable / universal full); "O" on an Unspecified value emits no
+//     Kind suffix (the Unspecified case of the net48 Kind rule), "U" converts
+//     to UTC via the local offset (net48 ToUniversalTime of Unspecified);
 //   * quoted-literal/backslash ToString formats ARE now wired (D-FMT-1 fix:
 //     net48 strips quotes, '\x' escapes one literal; unterminated
 //     quote/backslash throws FormatException) -- ParseExact also supports

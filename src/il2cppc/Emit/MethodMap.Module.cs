@@ -67,7 +67,10 @@ public static partial class MethodRefResolver
                         Array.Empty<bool>(), true);
                 return null;
             default:
-                return null;
+                throw new NotSupportedException(
+                    $"LOUD whitelist (batch 167 sync-completion model has no Module surface): " +
+                    $"System.Reflection.Module.{name} -- " +
+                    "non-model-expressable owner, reject at transpile time [Reference Source mscorlib/system/reflection/module.cs]");
         }
     }
 }

@@ -1835,7 +1835,7 @@ public static class CodeGenerator
                 var prevVarHintParts = MethodRefResolver.InstantiationSuffixHintParts;
                 MethodRefResolver.InstantiationSuffixHint = t.InstantiationSuffix;
                 MethodRefResolver.InstantiationSuffixHintParts = t.InstantiationSuffixParts;
-                try { stmts = StackFold.Fold(insns, new MethodContext { ArgCount = bodyInfo.ArgCount, LocNames = bodyInfo.LocNames, LocalKinds = bodyInfo.LocalKinds, ReturnsVoid = bodyInfo.ReturnsVoid, ExceptionRegions = bodyInfo.ExceptionRegions, MethodFullName = $"{t.FullName}.{m.Name}", CctorOwnerFullName = m.Name == ".cctor" ? TypeEmitter.ReflectionFullName(t) : null, IsStatic = m.IsStatic, ParamTypeNames = m.ParamTypes.Length == 0 ? null : SplitTopLevel(m.ParamTypes).ToArray() }, md, types, accessors, pe); }
+                try { stmts = StackFold.Fold(insns, new MethodContext { ArgCount = bodyInfo.ArgCount, LocNames = bodyInfo.LocNames, LocalKinds = bodyInfo.LocalKinds, ReturnsVoid = bodyInfo.ReturnsVoid, ExceptionRegions = bodyInfo.ExceptionRegions, MethodFullName = $"{t.FullName}.{m.Name}", CctorOwnerFullName = m.Name == ".cctor" ? TypeEmitter.ReflectionFullName(t) : null, IsStatic = m.IsStatic, ParamTypeNames = m.ParamTypes.Length == 0 ? null : SplitTopLevel(m.ParamTypes).ToArray(), ReturnToken = bodyInfo.MethodToken }, md, types, accessors, pe); }
                 catch (Exception ex)
                 {
                     Console.Error.WriteLine($"warning: method fold failed -> skipped ({t.FullName}::{m.Name}: {ex.Message})");
@@ -1929,7 +1929,12 @@ public static class CodeGenerator
                 // hint must never leak across bodies).
                 var prevEmitHint = MethodRefResolver.InstantiationSuffixHint;
                 var prevEmitHintParts = MethodRefResolver.InstantiationSuffixHintParts;
-                MethodRefResolver.InstantiationSuffixHint = t.InstantiationSuffix;
+                // R-NEWT: for a generic METHOD on a non-generic class (t.InstantiationSuffix == null),
+                // set hint to "int" so EmitBody bakes the default System.Int32 into the body for the
+                // "mvar" cast slot; variant emission then replaces it with each variant's concrete
+                // type name (Act<string>() -> System.String). Without this, hint=null bakes nullptr
+                // and body.Replace finds nothing to substitute -> every variant emits nullptr.
+                MethodRefResolver.InstantiationSuffixHint = t.InstantiationSuffix ?? (m.IsGenericMethod ? "int" : null);
                 MethodRefResolver.InstantiationSuffixHintParts = t.InstantiationSuffixParts;
                 string body;
                 List<string> refLocals;
@@ -2034,6 +2039,19 @@ public static class CodeGenerator
                 // symbol that was never emitted, i.e. transpile OK + cmake
                 // "'<name>_long' was not declared in this scope").
                 if (m.IsGenericMethod
+                    // P-G3 R-C: a generic method on a SHARED definition
+                    // (SwapRef<T> in the arity-0 class Swap) collapses EVERY
+                    // instantiation onto the definition's single shared object
+                    // body -- its byref T params are Il2CppObject** in BOTH
+                    // positions. Emitting the {name}_long/_double variants here
+                    // rewrote only the by-VALUE-position slot, producing
+                    // `_double(Il2CppObject**, double)` while the body still
+                    // derefs both as Il2CppObject** (swapcase cmake: invalid
+                    // cast from double to Il2CppObject**). The resolver
+                    // deliberately bypasses the variant route for shared defs
+                    // (MethodRefResolver MethodSpec-on-MethodDefinition), so no
+                    // call site can name these variants -- skip emission.
+                    && GenericUsageAnalyzer.SharedGenericDefs?.Contains(t.FullName) != true
                     && GenericUsageAnalyzer.GenericMethodVariants?.TryGetValue(cppMethodName, out var variantInfo) == true
                     && variantInfo.EmitsVariants)
                 {
@@ -5095,10 +5113,45 @@ public static class CodeGenerator
                 if (c.Function.StartsWith("vctor_", StringComparison.Ordinal)
                     && int.TryParse(c.Function[6..], out var vctok))
                 {
+                    var resolvedVc = MethodRefResolver.Resolve(md, vctok, types);
+                    // P25d/probe-kvp: KeyValuePair`2<K,V>.ctor(K,V) -- this runtime
+                    // models every pair as a heap Il2CppObject* holder
+                    // (Il2CppDictKvpSI/II/SS). The alloc (il2cpp_object_new) was
+                    // emitted by BclAllocExpr; here we call an init icall that writes
+                    // key/value fields into the pre-allocated holder (thisCode).
+                    // Instead of calling a non-existent "{T}_ctor" transpiled function.
+                    // P25d/probe-kvp: KeyValuePair`2<K,V>.ctor(K,V) -- this runtime
+                    // models every pair as a heap Il2CppObject* holder
+                    // (Il2CppDictKvpSI/II/SS). The alloc (il2cpp_object_new) was
+                    // emitted by BclAllocExpr; here we call an init icall that writes
+                    // key/value fields into the pre-allocated holder (thisCode).
+                    // Instead of calling a non-existent "{T}_ctor" transpiled function.
+                    // Note: c.Args.Count == 3 because StackFold adds receiver + 2 user args
+                    // (key, value). If count < 3, fall through to normal value-type path.
+                    if (resolvedVc.CppName.EndsWith("_ctor", StringComparison.Ordinal)
+                        && resolvedVc.CppName.Contains("KeyValuePair_2", StringComparison.Ordinal)
+                        && c.Args.Count == 3)
+                    {
+                        var kvpRecv = EmitExpr(c.Args[0], md, types);
+                        var keyCode = EmitExpr(c.Args[1], md, types);
+                        var valCode = EmitExpr(c.Args[2], md, types);
+                        var initFn = resolvedVc.CppName switch
+                        {
+                            var n when n.Contains("_string_int") => "il2cpp::icall_kvp_si_init",
+                            var n when n.Contains("_int_int") => "il2cpp::icall_kvp_ii_init",
+                            var n when n.Contains("_string_string") => "il2cpp::icall_kvp_ss_init",
+                            _ => null
+                        };
+                        if (initFn is null)
+                            throw new NotSupportedException(
+                                $"KeyValuePair .ctor ctor '{resolvedVc.CppName}' has no matching init icall (probe-kvp GAP)");
+                        w.LineAligned($"{initFn}({kvpRecv}, {keyCode}, {valCode});",
+                            $"IL {At(c.SourceOpName, c.SourceOffset)} -- KeyValuePair .ctor: initialize holder fields");
+                        break;
+                    }
                     // Value-type ctor: {T}__ctor_hash(tN, args...) -- this is
                     // the value itself (the ctor takes it by value; field
                     // access uses (&this)->f inside).
-                    var resolvedVc = MethodRefResolver.Resolve(md, vctok, types);
                     var fnName = resolvedVc.CppName;
                     var thisCode = EmitExpr(c.Args[0], md, types);
                     // decimal-domain T3 (blocker E): decimal ctor icalls take
@@ -5508,6 +5561,35 @@ public static class CodeGenerator
                         $"IL {At(c.SourceOpName, c.SourceOffset)} -- varargs call (typed frame passed to the callee)");
                     break;
                 }
+                // P25d/probe-kvp: KeyValuePair`2<K,V>.ctor(K,V) -- this runtime
+                // models every pair as a heap Il2CppObject* holder
+                // (Il2CppDictKvpSI/II/SS). The alloc (il2cpp_object_new) was
+                // emitted by BclAllocExpr; here we call an init icall that writes
+                // key/value fields into the pre-allocated holder (thisCode).
+                // Instead of calling a non-existent "{T}_ctor" transpiled function.
+                // P25d/probe-kvp: KeyValuePair`2<K,V>.ctor(K,V) -- this runtime
+                // models every pair as a heap Il2CppObject* holder object
+                // (Il2CppDictKvpSI/II/SS). The alloc (il2cpp_object_new) was
+                // emitted by BclAllocExpr; here we call an init icall that writes
+                // key/value fields into the pre-allocated holder (recvCode). ctor
+                // arg list: [receiver, key, value] -> count==3. resolvedStmt is null
+                // for BCL .ctor (not a mapped icall), so resolve by token.
+                // P25d/probe-kvp: KeyValuePair`2<K,V>.ctor(K,V) -- this runtime
+                // models every pair as a heap Il2CppObject* holder object
+                // (Il2CppDictKvpSI/II/SS). StackFold excludes it from
+                // isValueTypeNewobj, so EmitNewObj allocates via BclAllocExpr
+                // (il2cpp_object_new(&il2cpp_kvp_*_class)) and emits a separate
+                // call_stmt with c.Args=[receiver(alloc temp), key, value] count==3.
+                // resolvedStmt is null for BCL .ctor (not a mapped icall), so
+                // resolve by token and dispatch to an init icall.
+                // P25d/probe-kvp: KeyValuePair`2<K,V>.ctor(K,V) -- this runtime
+                // models every pair as a heap Il2CppObject* holder object
+                // (Il2CppDictKvpSI/II/SS). StackFold excludes it from
+                // isValueTypeNewobj, so EmitNewObj allocates via BclAllocExpr
+                // (il2cpp_object_new(&il2cpp_kvp_*_class)) and emits a separate
+                // call_stmt with c.Args=[receiver(alloc temp), key, value] count==3.
+                // resolvedStmt is null for BCL .ctor (not a mapped icall), so
+                // resolve by token and dispatch to an init icall.
                 var callArgsStmt = resolvedStmt != null
                     ? EmitIcallCallArgs(resolvedStmt, c.Args, md, types)
                     : string.Join(", ", c.Args.Select(a => EmitExpr(a, md, types)));
@@ -6558,7 +6640,7 @@ public static class CodeGenerator
                     // -- the hint must never leak between bodies).
                     var prevHint = MethodRefResolver.InstantiationSuffixHint;
                     var prevHintParts = MethodRefResolver.InstantiationSuffixHintParts;
-                    MethodRefResolver.InstantiationSuffixHint = t.InstantiationSuffix;
+                MethodRefResolver.InstantiationSuffixHint = t.InstantiationSuffix ?? (m.IsGenericMethod ? "int" : null);
                     MethodRefResolver.InstantiationSuffixHintParts = t.InstantiationSuffixParts;
                     try
                     {
@@ -6984,6 +7066,12 @@ public static class CodeGenerator
         // set descriptor (hashset.h). The historical routing reused the
         // hashtable / dictsi descriptors, whose enumeration is BUCKET ordered
         // and therefore not byte-exact against net48 (probe hseta1).
+        // P25d/probe-kvp: KeyValuePair`2<T,U> allocates as a heap Il2CppObject*
+        // holder (Il2CppDictKvpSI/II/SS). The .ctor CallStmt interception writes
+        // key/value fields into the allocated holder.
+        "System.Collections.Generic.KeyValuePair`2_string_int" => "il2cpp_object_new(il2cpp::il2cpp_kvp_si_class())",
+        "System.Collections.Generic.KeyValuePair`2_int_int" => "il2cpp_object_new(il2cpp::il2cpp_kvp_ii_class())",
+        "System.Collections.Generic.KeyValuePair`2_string_string" => "il2cpp_object_new(il2cpp::il2cpp_kvp_ss_class())",
         "System.Collections.Generic.HashSet`1_int" or
         "System.Collections.Generic.HashSet`1_long" or
         "System.Collections.Generic.HashSet`1_double" or

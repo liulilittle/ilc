@@ -70,6 +70,15 @@ public static partial class MethodRefResolver
         {
             return null;
         }
+        // 轮 108: a Console STANDARD-STREAM receiver (the tracked
+        // "System.Console.StdStream" pseudo-type) routes the Stream member
+        // calls to the __ConsoleStream icalls -- the generic stream icalls
+        // assume a FileStream/MemoryStream handle object and answer wrong
+        // (Length/Position/Read throw NotSupportedException on a real
+        // __ConsoleStream). This arm must run before the owner-specific cases
+        // below (get_CanRead / get_Length / Read / ...).
+        if (receiverType == "System.Console.StdStream")
+            return TryMapConsoleStdStream(owner, name, ps, count, genArgs, receiverType, receiverIsAddress, arg0Type, arg1Type);
         switch (name)
         {
             // ---- constructors (owner-specific) --------------------------------
@@ -380,12 +389,247 @@ public static partial class MethodRefResolver
                 throw new NotSupportedException(
                     $"LOUD whitelist (net48 has no such overload): WriteByte with {count} arg(s) -- net48 has " +
                     "only (byte) [Reference Source stream.cs:766]");
+            // ---- FileStream-only surface (the Stream base members are shared above) ----
+            case "BeginRead":
+                // Stream.BeginRead(byte[], int, int, AsyncCallback, object)
+                // -> System.IAsyncResult. Declared on System.IO.Stream base;
+                // csc emits owner=Stream for base-inherited calls, so accept
+                // both Stream and FileStream owners. The minimal async surface
+                // completes synchronously; the returned Task carrier IS the
+                // IAsyncResult. CancellationToken / callback / state are dropped.
+                if ((owner == "System.IO.Stream" || owner == "System.IO.FileStream"
+                    || receiverType == "System.IO.FileStream")
+                    && count == 5 && ps[0] == 0x1D && ps[1] == 0x08 && ps[2] == 0x08
+                    && ps[3] is 0x1C or 0x12 && ps[4] is 0x1C or 0x12)
+                    return I("il2cpp::runtime::icall_stream_filestream_begin_read",
+                        5, true, true, true,
+                        new[] { "", "a", "i", "i", "", "" },
+                        returnTypeName: "System.Threading.Tasks.Task");
+                return null;
+            case "BeginWrite":
+                // Stream.BeginWrite(byte[], int, int, AsyncCallback, object)
+                // -> System.IAsyncResult. Declared on System.IO.Stream base;
+                // csc emits owner=Stream for base-inherited calls, so accept
+                // both Stream and FileStream owners. Same carrier as BeginRead.
+                if ((owner == "System.IO.Stream" || owner == "System.IO.FileStream"
+                    || receiverType == "System.IO.FileStream")
+                    && count == 5 && ps[0] == 0x1D && ps[1] == 0x08 && ps[2] == 0x08
+                    && ps[3] is 0x1C or 0x12 && ps[4] is 0x1C or 0x12)
+                    return I("il2cpp::runtime::icall_stream_filestream_begin_write",
+                        5, true, true, true,
+                        new[] { "", "a", "i", "i", "", "" },
+                        returnTypeName: "System.Threading.Tasks.Task");
+                return null;
+            case "EndRead":
+                // Stream.EndRead(IAsyncResult) -> int (bytes read).
+                if ((owner == "System.IO.Stream" || owner == "System.IO.FileStream"
+                    || receiverType == "System.IO.FileStream")
+                    && count == 1 && (ps[0] == 0x12 || ps[0] == 0x1C))
+                    return I("il2cpp::runtime::icall_stream_filestream_end_read",
+                        1, true, false, true, new[] { "" });
+                return null;
+            case "EndWrite":
+                // Stream.EndWrite(IAsyncResult) -> void.
+                if ((owner == "System.IO.Stream" || owner == "System.IO.FileStream"
+                    || receiverType == "System.IO.FileStream")
+                    && count == 1 && (ps[0] == 0x12 || ps[0] == 0x1C))
+                    return I("il2cpp::runtime::icall_stream_filestream_end_write",
+                        1, false, false, true, new[] { "" });
+                return null;
+            case "FlushAsync":
+                // Stream.FlushAsync() / FlushAsync(CancellationToken) -> Task.
+                // Declared on System.IO.Stream base; csc emits owner=Stream for
+                // base-inherited calls, so accept Stream + FileStream owners.
+                // The token (VALUETYPE 0x11 + TypeHandle, or OBJECT 0x1C/CLASS
+                // 0x12) is dropped; the body flushes synchronously under the
+                // minimal model.
+                // 轮199: MemoryStream/StreamWriter inherit FlushAsync from
+                // Stream/TextWriter but the MemberRef parent is the CONCRETE
+                // owner (csc does not re-emit the base parent for these), so
+                // owner must include them; evidence [BASH:IcallWiringProbe
+                // --diag] -> MemoryStream.FlushAsync ps=[0x11],
+                // StreamWriter.FlushAsync ps=[].
+                if ((owner == "System.IO.Stream" || owner == "System.IO.FileStream"
+                    || owner == "System.IO.MemoryStream" || owner == "System.IO.StreamWriter"
+                    || receiverType == "System.IO.FileStream")
+                    && (count == 0 || (count == 1 && (ps[0] == 0x1C || ps[0] == 0x12 || ps[0] == 0x11))))
+                {
+                    var casts = count == 0 ? new string[0] : new[] { "drop" };
+                    return I("il2cpp::runtime::icall_stream_filestream_flush_async",
+                        count, true, true, true, casts,
+                        returnTypeName: "System.Threading.Tasks.Task");
+                }
+                return null;
+            case "Lock":
+                // FileStream.Lock(long, long) -> void. State no-op in the minimal
+                // model; throws ObjectDisposedException on a closed stream.
+                if (owner == "System.IO.FileStream" || receiverType == "System.IO.FileStream")
+                {
+                    if (count == 2 && ps[0] == 0x0A && ps[1] == 0x0A)
+                        return I("il2cpp::runtime::icall_stream_filestream_lock", 2,
+                            false, false, true, new[] { "", "l", "l" });
+                }
+                return null;
+            case "ReadAsync":
+                // Stream.ReadAsync(byte[], int, int[, CancellationToken])
+                // -> Task<int>. Declared on System.IO.Stream base (csc emits
+                // owner=Stream for base-inherited calls); CancellationToken
+                // dropped (VALUETYPE 0x11, or Object 0x1C / CLASS 0x12 in some
+                // emit paths).
+                // 轮199: a MemoryStream MemberRef carries the CONCRETE owner;
+                // --diag evidence ps=[0x1D,0x08,0x08,0x11] (4-arg token form).
+                if ((owner == "System.IO.Stream" || owner == "System.IO.FileStream"
+                    || owner == "System.IO.MemoryStream" || owner == "System.IO.StreamReader"
+                    || receiverType == "System.IO.FileStream")
+                    && ps[0] == 0x1D && ps[1] == 0x08 && ps[2] == 0x08)
+                {
+                    if (count == 4 && (ps[3] == 0x1C || ps[3] == 0x12 || ps[3] == 0x11))
+                        return I("il2cpp::runtime::icall_stream_filestream_read_async",
+                            4, true, true, true,
+                            new[] { "", "a", "i", "i", "" },
+                            returnTypeName: "System.Threading.Tasks.Task`1");
+                    if (count == 3)
+                        return I("il2cpp::runtime::icall_stream_filestream_read_async",
+                            3, true, true, true,
+                            new[] { "", "a", "i", "i" },
+                            appendLiterals: new[] { "nullptr" },
+                            returnTypeName: "System.Threading.Tasks.Task`1");
+                }
+                return null;
+            case "SetAccessControl":
+                // FileStream.SetAccessControl(FileSecurity) -> void. The runtime
+                // has no ACL model (the FileSecurity surface is a separate gap
+                // set) -- loud, documented deviation.
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no ACL model): FileStream.SetAccessControl -- " +
+                    "the runtime has no System.Security.AccessControl.FileSecurity " +
+                    "descriptor or ACL enforcement [Reference Source filestream.cs:962]");
+            case "Unlock":
+                // FileStream.Unlock(long, long) -> void. State no-op in the
+                // minimal model; throws ObjectDisposedException on a closed stream.
+                if (count == 2 && ps[0] == 0x0A && ps[1] == 0x0A)
+                    return I("il2cpp::runtime::icall_stream_filestream_unlock", 2,
+                        false, false, true, new[] { "", "l", "l" });
+                return null;
+            case "WriteAsync":
+                // 轮199: StreamWriter.WriteAsync -- the MemberRef parent is the
+                // CONCRETE StreamWriter, not TextWriter. The runtime's
+                // synchronous-completion model writes synchronously and wraps a
+                // completed Task (same entry as Stream.WriteAsync).
+                if ((owner == "System.IO.StreamWriter" || receiverType == "System.IO.StreamWriter")
+                    && ((count == 1 && (ps[0] == 0x0E || ps[0] == 0x03))
+                        || (count == 3 && ps[0] == 0x1D && ps[1] == 0x08 && ps[2] == 0x08)))
+                {
+                    if (count == 3)
+                        return I("il2cpp::runtime::icall_stream_filestream_write_async",
+                            3, true, true, true, new[] { "", "a", "i", "i" },
+                            appendLiterals: new[] { "nullptr" },
+                            returnTypeName: "System.Threading.Tasks.Task");
+                    return I("il2cpp::runtime::icall_stream_filestream_write_async",
+                        1, true, true, true, new[] { "", "" },
+                        returnTypeName: "System.Threading.Tasks.Task");
+                }
+                // Stream.WriteAsync(byte[], int, int[, CancellationToken])
+                // -> Task. Declared on System.IO.Stream base; CancellationToken
+                // dropped (VALUETYPE 0x11, or Object 0x1C / CLASS 0x12 in some
+                // emit paths).
+                // 轮199: a MemoryStream MemberRef carries the CONCRETE owner;
+                // --diag evidence ps=[0x1D,0x08,0x08,0x11] (4-arg token form).
+                if ((owner == "System.IO.Stream" || owner == "System.IO.FileStream"
+                    || owner == "System.IO.MemoryStream"
+                    || receiverType == "System.IO.FileStream")
+                    && ps[0] == 0x1D && ps[1] == 0x08 && ps[2] == 0x08)
+                {
+                    if (count == 4 && (ps[3] == 0x1C || ps[3] == 0x12 || ps[3] == 0x11))
+                        return I("il2cpp::runtime::icall_stream_filestream_write_async",
+                            4, true, true, true,
+                            new[] { "", "a", "i", "i", "" },
+                            returnTypeName: "System.Threading.Tasks.Task");
+                    if (count == 3)
+                        return I("il2cpp::runtime::icall_stream_filestream_write_async",
+                            3, true, true, true,
+                            new[] { "", "a", "i", "i" },
+                            appendLiterals: new[] { "nullptr" },
+                            returnTypeName: "System.Threading.Tasks.Task");
+                }
+                return null;
+            case "CopyToAsync":
+                // Stream.CopyToAsync(Stream) / (Stream,int) / (Stream,int,CancellationToken)
+                // -> Task. Declared on System.IO.Stream base; net48 delegates to
+                // CopyTo under the hood. The minimal model copies synchronously
+                // and returns a completed Task; bufferSize / CancellationToken
+                // are dropped. Receiver is arg0, destination is arg1.
+                // 轮199: a MemoryStream MemberRef carries the CONCRETE owner
+                // (--diag ps=[0x12,0x08,0x11] for the 3-arg form).
+                if ((owner == "System.IO.Stream" || owner == "System.IO.FileStream"
+                    || owner == "System.IO.MemoryStream"
+                    || receiverType == "System.IO.FileStream")
+                    && count >= 1 && count <= 3 && ps[0] is 0x12 or 0x1C)
+                {
+                    var casts = new List<string> { "", "" };
+                    if (count >= 2) casts.Add("i");
+                    if (count == 3) casts.Add("drop");
+                    return I("il2cpp::runtime::icall_stream_filestream_copy_to_async",
+                        count, true, true, true, casts.ToArray(),
+                        returnTypeName: "System.Threading.Tasks.Task");
+                }
+                return null;
+            case "Synchronized":
+                // Stream.Synchronized(Stream) -> Stream. net48 returns a
+                // synchronized wrapper; the runtime has no Stream wrapper
+                // model -- loud, documented deviation.
+                if (count == 1 && ps[0] is 0x12 or 0x1C)
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no Stream wrapper model): Stream.Synchronized -- " +
+                        "the runtime has no System.IO.Stream+SynchronizedStream wrapper " +
+                        "descriptor or synchronized forwarding [Reference Source stream.cs:129]");
+                return null;
+            case "get_Handle":
+                // FileStream.Handle (IntPtr, deprecated): the registry index as
+                // an intptr_t carrier ("ptr" result kind); IntPtr.Zero on a
+                // closed/null stream.
+                if (owner == "System.IO.FileStream" || receiverType == "System.IO.FileStream")
+                    return I("il2cpp::runtime::icall_stream_filestream_get_handle", 0,
+                        true, false, true, null, "ptr");
+                return null;
+            case "get_IsAsync":
+                // FileStream.IsAsync: true when FileOptions.Asynchronous was
+                // passed at construction.
+                if (owner == "System.IO.FileStream" || receiverType == "System.IO.FileStream")
+                    return I("il2cpp::runtime::icall_stream_filestream_get_is_async", 0,
+                        true, false, true);
+                return null;
+            case "get_Name":
+                // FileStream.Name: the path passed at construction.
+                if (owner == "System.IO.FileStream" || receiverType == "System.IO.FileStream")
+                    return I("il2cpp::runtime::icall_stream_filestream_get_name", 0,
+                        true, true, true, null, returnTypeName: "System.String");
+                return null;
+            case "get_SafeFileHandle":
+                // FileStream.SafeFileHandle: a SafeHandle object wrapping the
+                // handle registry index (ref-counted side table).
+                if (owner == "System.IO.FileStream" || receiverType == "System.IO.FileStream")
+                    return I("il2cpp::runtime::icall_stream_filestream_get_safe_file_handle", 0,
+                        true, true, true, null, returnTypeName: "Microsoft.Win32.SafeHandles.SafeFileHandle");
+                return null;
+            case "GetAccessControl":
+                // FileStream.GetAccessControl() -> FileSecurity. No ACL model --
+                // loud, documented deviation.
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no ACL model): FileStream.GetAccessControl -- " +
+                    "the runtime has no System.Security.AccessControl.FileSecurity " +
+                    "descriptor or ACL enforcement [Reference Source filestream.cs:943]");
+            // An unmapped StreamIO member falls back to the next domain in the
+            // resolver chain (TryMapProcess for a stdin-writer receiver, ...).
+            // This MUST be a null (not LOUD): the fold treats a throw as "the
+            // whole enclosing method is unimplementable", which silently drops
+            // every method that merely touches an unmapped member another
+            // domain owns.
             default: return null;
         }
     }
 
     // The SZARRAY element type is not carried by the raw signature byte (0x1D
-    // for both byte[] and char[]); the decoded parameter-type text is the
     // authority. char[] encodes as "r:c[]" (element byte 0x03), byte[] as
     // "r:u1[]". The tracked arg0Type hint is the fallback for a hint-less
     // signature.
@@ -607,6 +851,11 @@ public static partial class MethodRefResolver
                     "-- net48 has only (Stream), (Stream, Encoding), (Stream, Encoding, int), " +
                     "(Stream, Encoding, int, bool), (string), (string, bool), (string, bool, Encoding) and " +
                     "(string, bool, Encoding, int) [Reference Source streamwriter.cs:124-174]");
+            // A StreamWriter member this map does not own falls back to the
+            // next domain in the resolver chain (TryMapProcess's
+            // "System.Diagnostics.Process.Stdin" arm owns the stdin-writer
+            // surface). A LOUD here would kill the whole enclosing method for
+            // a member another domain maps (p-nb8-stdin set_AutoFlush).
             default: return null;
         }
     }

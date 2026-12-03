@@ -30,6 +30,12 @@ public static partial class MethodRefResolver
             // the pointer carrier (the runtime ctor takes intptr_t; the
             // unsigned bit pattern passes through).
             case ".ctor":
+                // 轮204: UIntPtr(void* pointer) -- the raw address IS the carrier.
+                // RawSignature: PTR encodes as ps[0]==0x01 (the void* value rides
+                // the model's "vp" cast: reinterpret_cast<intptr_t> of the slot).
+                if (ps.Length == 1 && ps[0] == 0x01)
+                    return I("il2cpp::runtime::il2cpp_intptr_ctor", 1, true, false, true,
+                        new[] { "vp" }, "ptr", resultIsReceiver: true);
                 if (ps.Length != 1 || (ps[0] != 0x08 && ps[0] != 0x09 && ps[0] != 0x0A && ps[0] != 0x0B)) return null;
                 // G7: ldloca-address ctor shape -- see MethodMap.IntPtr.cs.
                 return I("il2cpp::runtime::il2cpp_intptr_ctor", 1, true, false, true,
@@ -131,6 +137,19 @@ public static partial class MethodRefResolver
                 // UIntPtr -> uint: CHECKED (net48 operator uint == ToUInt32).
                 if (ps.Length == 1 && ret == 0x09 && IsUIntPtrByte(ps[0]))
                     return I("il2cpp::runtime::il2cpp_uintptr_to_uint32", 1, true, false, false);
+                // 轮213: the void* <-> UIntPtr explicit conversion. RawSignature
+                // decodes the PTR PARAMETER and the PTR RETURN both as 0x01, so
+                // ps=[0x01] covers `(UIntPtr)voidPtr` (ret=0x19); the mscorlib
+                // blob carries the UIntPtr PARAMETER as a native uint (0x19), so
+                // `(void*)uintPtr` (ret=0x0F) arrives with ps[0]==0x19. The
+                // bit-level operation is the same identity reinterpretation in
+                // both directions; only the RESULT CARRIER differs (ptr vs p).
+                if (ps.Length == 1 && (ps[0] == 0x01 || IsUIntPtrByte(ps[0])))
+                    return ret == 0x0F
+                        ? I("il2cpp::runtime::il2cpp_uintptr_to_pointer", 1, true, true, false,
+                            new[] { receiverIsAddress ? "deref:v" : "" }, "p")
+                        : I("il2cpp::runtime::il2cpp_intptr_ctor", 1, true, false, false,
+                            new[] { "vp" }, "ptr");
                 return null;
             default: return null;
         }

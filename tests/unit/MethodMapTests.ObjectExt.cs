@@ -64,14 +64,16 @@ public class MethodMapTestsObjectExt
     }
 
     [Fact]
-    public void Resolve_Object_ToString_UntrackedReceiver_FallsThroughToGeneratedName()
+    public void Resolve_Object_ToString_UntrackedReceiver_MapsToKlassDispatch()
     {
-        // No tracked receiver: the boxed-value dispatch must NOT fire -- the
-        // resolution falls through to the generated-name path (the loud
-        // vtable failure downstream is the deliberate guard).
+        // No tracked receiver: Object::ToString is the runtime KLASS dispatch
+        // (icall_object_to_string walks the receiver's own vtable), so the
+        // hint-less first pass maps it directly -- the same arm the
+        // receiver-typed passes take. A generated-name phantom would never
+        // link, and a vtable failure downstream is not recoverable here.
         var resolved = ResolveMember(Synthesize("System", "Object", "ToString", Sig(0x0E)), "ToString");
 
-        Assert.StartsWith("System_Object_ToString_", resolved.CppName);
+        Assert.Equal("il2cpp::runtime::icall_object_to_string", resolved.CppName);
     }
 
     //--------------------------------------------------------------------------

@@ -201,4 +201,51 @@ int32_t icall_gc_refresh_memory_limit_internal();
 // normal return).
 void icall_gc_refresh_memory_limit();
 
+//------------------------------------------------------------------------------
+// 轮 126: the PUBLIC NoGC-region surface. net48 (GC.cs:523 StartNoGCRegionWorker)
+// validates the arguments FIRST and raises:
+//   totalSize <= 0            -> ArgumentOutOfRangeException
+//   hasLohSize && lohSize <= 0 -> ArgumentOutOfRangeException
+//   hasLohSize && lohSize > totalSize -> ArgumentOutOfRangeException
+// then asks the collector; an ALREADY-ACTIVE region -> InvalidOperationException
+// (AlreadyInProgress). This collector grants a region whenever the budget is
+// available (TryStartNoGCRegion(1048576..104857600) all return True on the
+// oracle; 2147483647 raises), so the single in-progress flag is the only state.
+//------------------------------------------------------------------------------
+
+// GC.TryStartNoGCRegion(long) / (long, bool) / (long, long) /
+// (long, long, bool) -> bool. The four overloads are DISTINCT runtime
+// functions (C++ has no default arguments): the resolver's per-overload arm
+// selects the exact arity. Validation (totalSize/lohSize range) + the single
+// in-progress flag live in the shared core icall_gc_try_start_no_gc_region_core
+// below; each overload forwards with its own hasLohSize.
+bool icall_gc_try_start_no_gc_region(int64_t totalSize);
+bool icall_gc_try_start_no_gc_region_loh(int64_t totalSize, int64_t lohSize);
+bool icall_gc_try_start_no_gc_region_disallow(int64_t totalSize, bool disallowFullBlockingGC);
+bool icall_gc_try_start_no_gc_region_loh_disallow(int64_t totalSize, int64_t lohSize, bool disallowFullBlockingGC);
+
+// The shared validation/grant core (the status a worker returns to the public
+// wrapper; see the overloads above). Not mapped directly.
+int32_t icall_gc_try_start_no_gc_region_core(int64_t totalSize, bool hasLohSize, int64_t lohSize);
+
+// GC.EndNoGCRegion() -> void: outside a region .NET raises
+// InvalidOperationException("NoGCRegion mode must be set."); inside, the region
+// is released and the call returns normally (measured: end1 after a start is
+// the exception only when no region is active -- see the oracle probe).
+void icall_gc_end_no_gc_region_public_with_state();
+
+//------------------------------------------------------------------------------
+// 轮 126: GC.WaitForFullGCApproach() / (int) and WaitForFullGCComplete() /
+// (int) -> GCNotificationStatus. net48 measured on this host: every valid
+// call (timeout 0/1/1000/-1) returns NotApplicable (1) -- no full-GC
+// notification is ever pending -- and millisecondsTimeout < -1 raises
+// ArgumentOutOfRangeException (GC.cs:491/503). The BLOCKING collector has no
+// notification queue, so NotApplicable is the honest terminal answer.
+//------------------------------------------------------------------------------
+
+// GC._WaitForFullGCApproach(int) / _WaitForFullGCComplete(int) -> int32 (the
+// CoreLib-internal status). -1 is the parameterless overload's timeout.
+int32_t icall_gc_wait_for_full_gc_approach(int32_t millisecondsTimeout);
+int32_t icall_gc_wait_for_full_gc_complete(int32_t millisecondsTimeout);
+
 }} // namespace il2cpp::runtime

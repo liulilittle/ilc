@@ -283,5 +283,42 @@ Il2CppArray* icall_string_split_count_options(Il2CppString* self, Il2CppArray* s
 //------------------------------------------------------------------------------
 void il2cpp_throw_argument_out_of_range(const char* message);
 
+//------------------------------------------------------------------------------
+// String.GetEnumerator() -- System.CharEnumerator (轮 128).
+//
+// net48 semantics (csc-probe-verified 2026-11-22):
+//   * GetEnumerator() returns a CharEnumerator over the receiver string.
+//   * MoveNext() advances the cursor; returns true while the cursor is
+//     inside the string, false once past the end. The FIRST MoveNext moves
+//     to index 0.
+//   * get_Current() BEFORE the first MoveNext, or AFTER MoveNext returned
+//     false, throws InvalidOperationException ("Enumeration has not started"
+//     / "Enumeration already finished"). After a successful MoveNext it
+//     returns the char16_t at the cursor.
+//   * Reset() rewinds to before the first element (a later MoveNext returns
+//     the first char again; get_Current right after Reset throws).
+//   * GetEnumerator() on a null string throws NullReferenceException.
+//   * The enumerator is a SNAPSHOT over the string content: the runtime
+//     copies the UTF-16 units into a char[] at GetEnumerator time (a later
+//     string mutation is impossible in .NET, so a live view and a snapshot
+//     are indistinguishable -- the snapshot keeps the object self-contained).
+//
+// The enumerator object is a managed object (klass + GC bitmap) allocated
+// through il2cpp_object_new; it wraps a char[] snapshot plus a cursor, so it
+// reuses the SAME physical shape as Il2CppArrayEnumerator (sortedlist.h) --
+// but its own descriptor (System.CharEnumerator) and icalls, because
+// get_Current returns a char16_t VALUE (not a managed reference) and throws
+// InvalidOperationException outside the walk.
+//------------------------------------------------------------------------------
+Il2CppObject* icall_string_get_enumerator(Il2CppObject* self);
+int32_t il2cpp_char_enumerator_move_next(Il2CppObject* self);
+int32_t il2cpp_char_enumerator_get_current(Il2CppObject* self);
+void il2cpp_char_enumerator_reset(Il2CppObject* self);
+
+// CharEnumerator.Dispose() (轮204): net48/netcore only null the source string
+// field. This model's enumerator already holds a self-contained char[] SNAPSHOT
+// (GetEnumerator copies it), so Dispose is a no-op.
+void il2cpp_char_enumerator_dispose(Il2CppObject* self);
+
 } // namespace runtime
 } // namespace il2cpp

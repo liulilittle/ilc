@@ -284,12 +284,15 @@ public class MethodMapEncodingTests
     // Out-of-scope members fall back to the generated-name path
     //--------------------------------------------------------------------------
     [Fact]
-    public void Resolve_Encoding_GetHashCode_FallsBackToGeneratedName()
+    public void Resolve_Encoding_GetHashCode_MapsToIcall()
     {
+        // WIRED: Encoding.GetHashCode -> icall_encoding_get_hash_code
+        // (MethodMap.Encoding.cs). The old expectation (the generated-name
+        // fallback) predates that wiring.
         var resolved = ResolveMember(Synthesize("System.Text", "Encoding", "GetHashCode", Sig(0x08)), "GetHashCode");
 
-        Assert.StartsWith("System_Text_Encoding_GetHashCode_", resolved.CppName);
-        Assert.Matches("^[A-Za-z_][A-Za-z0-9_]*$", resolved.CppName);
+        Assert.Equal("il2cpp::runtime::icall_encoding_get_hash_code", resolved.CppName);
+        Assert.True(resolved.IsInstance);
     }
 
     //--------------------------------------------------------------------------

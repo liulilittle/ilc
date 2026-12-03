@@ -67,7 +67,10 @@ public static partial class MethodRefResolver
                     return I("il2cpp::runtime::il2cpp_security_identity_get_name", 0, true, true, true, new[] { "" });
                 return null;
             default:
-                return null;
+                throw new NotSupportedException(
+                    $"LOUD whitelist (batch 167 sync-completion model has no WindowsIdentity surface): " +
+                    $"System.Security.Principal.WindowsIdentity.{name} -- " +
+                    "non-model-expressable owner, reject at transpile time [Reference Source mscorlib/system/security/principal/windowsidentity.cs]");
         }
     }
 }

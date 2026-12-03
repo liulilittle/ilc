@@ -20,6 +20,8 @@
 
 #include <cstdint>
 
+#include "serialization.h"     // 轮 130: the BCL serialization carriers
+
 namespace il2cpp {
 namespace runtime {
 
@@ -44,6 +46,12 @@ Il2CppString* icall_exception_get_message(Il2CppObject* obj);
 // identity was gone. Returns a zero-arg exception instance whose klass names the
 // thrown type and whose side-table entry carries the message.
 Il2CppObject* il2cpp_exception_carrier_new(const char* chain, const char* message);
+
+// console134: the carrier with an EXPLICIT HResult (0 = use the thrown type's
+// default). A failing OS call reports its own code (Console device ->
+// 0x80070006), which net48 keeps in the exception instance's _HResult.
+Il2CppObject* il2cpp_exception_carrier_new_hresult(const char* chain, const char* message,
+                                                   int32_t hresult);
 // nb1 EXC-CHAIN: the 2-arg System.Exception::.ctor(string, Exception)
 // captures BOTH the message and the INNER EXCEPTION OBJECT into the side
 // table (the 1-arg ctor above routes here with a null inner). get_Inner
@@ -62,6 +70,30 @@ Il2CppObject* icall_exception_get_base_exception(Il2CppObject* obj);
 // ArgumentOutOfRangeException ActualValue box (null for every other shape).
 void icall_exception_ctor_arg(Il2CppObject* self, Il2CppString* message, Il2CppString* paramName,
                               Il2CppObject* inner, Il2CppObject* actual, int32_t kind, int32_t hasText);
+// 轮 205: System.Globalization.CultureNotFoundException 的五个 ctor 形状
+// (paramName,name) / (message,id,inner) / (message,id,message) /
+// (message,name,inner)。三者共用同一侧表槽位 (self, message, paramName,
+// inner)；文化标识符（名称或 LCID）在本模型的实例上无字段，按已声明偏离丢弃。
+// net48 该类型的默认 _HResult 即 COR_E_ARGUMENT（ArgumentException 族），
+// 与本函数写入的值一致。
+void icall_exception_ctor_culture_not_found(Il2CppObject* self, Il2CppString* message,
+                                            Il2CppString* paramName, Il2CppObject* inner);
+// 轮 206: the (string message, string second[, Exception inner]) ctor family
+// (FileNotFoundException/FileLoadException/BadImageFormatException/MissingField|
+// MissingMember|MissingMethod/ObjectDisposed/DuplicateWaitObject/Cryptographic|
+// CryptographicUnexpectedOperation/MissingSatelliteAssembly). The second name
+// has no field on this runtime's instance -- a DECLARED deviation; Message +
+// InnerException are stored and the type's default _HResult is looked up from
+// 'typeName' (the owner-name literal the resolver appends).
+void icall_exception_ctor_second_arg(Il2CppObject* self, Il2CppString* message,
+                                     Il2CppString* second, Il2CppObject* inner,
+                                     const char* typeName);
+// 轮 207: the HResult ctor family -- (string message, int errorCode) and
+// (int errorCode[, string resId]). Message stored verbatim; a NON-ZERO code
+// overrides the instance _HResult (a zero code keeps the type default). The
+// trailing resId string has no field here (declared deviation).
+void icall_exception_ctor_hresult(Il2CppObject* self, Il2CppString* message,
+                                  int32_t errorCode, const char* typeName);
 // excmsg: get_ParamName on a CONSTRUCTED exception -- the INSTANCE value the
 // ctor stored (null when the ctor shape carried no parameter name); a receiver
 // without a side-table entry falls back to the throw snapshot.
@@ -88,10 +120,29 @@ Il2CppString* icall_exception_to_string(Il2CppObject* obj);
                                               Il2CppString* message, Il2CppString* paramName,
                                               Il2CppObject* actual, int32_t hasText);
 // nb1 EXC-CHAIN: the constant-null arms for the property surface that has
-// no constructed state in the carrier (get_Source / get_HelpLink /
-// get_TargetSite / get_StackTrace on a never-thrown constructed exception
-// -- net48 returns null; oracle pins all null).
+// no constructed state in the carrier (get_TargetSite / get_StackTrace on a
+// never-thrown constructed exception -- net48 returns null; oracle pins all
+// null). get_Source / get_HelpLink moved OFF this arm in 轮 129: a constructed
+// exception defaults to String.Empty and set_Source / set_HelpLink store the
+// instance value (see below).
 Il2CppObject* icall_exception_get_null_ref(Il2CppObject* self);
+// 轮 129: Exception.Source / HelpLink -- the INSTANCE strings. A constructed
+// exception defaults to String.Empty; the setter stores (null stores null),
+// creating the side-table entry when the instance has none.
+Il2CppObject* icall_exception_get_source(Il2CppObject* self);
+Il2CppObject* icall_exception_get_help_link(Il2CppObject* self);
+void icall_exception_set_source(Il2CppObject* self, Il2CppString* value);
+void icall_exception_set_help_link(Il2CppObject* self, Il2CppString* value);
+#include "serialization.h"     // 轮 130: the BCL serialization carriers
+
+// 轮 130: Exception.GetObjectData(SerializationInfo, StreamingContext) -- a
+// no-op (DOCUMENTED DEVIATION). net48 writes 12 serialization entries
+// (ClassName/Message/Data/InnerException/HelpURL/StackTraceString/...); this
+// runtime has no serialization stack, so the write would have nowhere to go.
+// The observable contract preserved: a valid call does not throw; a null
+// receiver throws NullReferenceException.
+void icall_exception_get_object_data(Il2CppObject* self, Il2CppObject* info,
+                                     System_Runtime_Serialization_StreamingContext context);
 Il2CppObject* icall_type_get_type_from_handle_unsafe(intptr_t handle);
 int64_t icall_jit_info_get_compiled_il_bytes();
 int64_t icall_jit_info_get_compiled_method_count();

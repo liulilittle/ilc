@@ -18,6 +18,7 @@
 #include "il2cpp_runtime.h"       // il2cpp_class_register
 #include "platform.h"             // plat_thread_current_id (SpinLock owner)
 
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
@@ -226,6 +227,20 @@ bool icall_synclite_semslim_wait_ms(Il2CppObject* self, int32_t millisecondsTime
     return true;
 }
 
+// bool SemaphoreSlim.Wait(TimeSpan timeout): the raw ticks ride the same
+// conversion as the WaitHandle/Monitor TimeSpan overloads (TotalMilliseconds
+// truncation; Timeout.InfiniteTimeSpan -> -1; outside [-1, int32 max] ->
+// ArgumentOutOfRangeException).
+bool icall_synclite_semslim_wait_ms_timespan(Il2CppObject* self, int64_t ticks)
+{
+    const int64_t ms = ticks / 10000LL;
+    if (ms < -1LL || ms > 2147483647LL)
+    {
+        il2cpp_throw_argument_out_of_range_exception("timeout", nullptr);
+    }
+    return icall_synclite_semslim_wait_ms(self, static_cast<int32_t>(ms));
+}
+
 int32_t icall_synclite_semslim_release(Il2CppObject* self)
 {
     auto* state = static_cast<SemslimState*>(AsSync(self)->state);
@@ -294,6 +309,90 @@ bool icall_synclite_countdownevent_get_is_set(Il2CppObject* self)
     auto* state = static_cast<CountdownState*>(AsSync(self)->state);
     std::lock_guard<std::mutex> lock(state->mtx);
     return state->count == 0;
+}
+
+// CountdownEvent.Signal(int signalCount): signalCount >= 1, else
+// ArgumentOutOfRangeException; when the count would go NEGATIVE,
+// InvalidOperationException (net48 countdownevent.cs:99-112). Returns true when
+// the count reaches 0.
+bool icall_synclite_countdownevent_signal_n(Il2CppObject* self, int32_t signalCount)
+{
+    if (signalCount < 1)
+    {
+        il2cpp_throw_argument_out_of_range_exception(
+            "signalCount", "The signal count must be greater than zero.");
+    }
+    auto* state = static_cast<CountdownState*>(AsSync(self)->state);
+    std::lock_guard<std::mutex> lock(state->mtx);
+    if (state->count == 0)
+    {
+        il2cpp_throw_invalid_operation_exception(
+            "The event has already been signaled.");
+    }
+    if (state->count < signalCount)
+    {
+        il2cpp_throw_invalid_operation_exception(
+            "The event's count would become negative.");
+    }
+    state->count -= signalCount;
+    const bool reachedZero = (state->count == 0);
+    if (reachedZero)
+    {
+        state->cv.notify_all();
+    }
+    return reachedZero;
+}
+
+// CountdownEvent.Wait(): block until the count is 0.
+void icall_synclite_countdownevent_wait(Il2CppObject* self)
+{
+    auto* state = static_cast<CountdownState*>(AsSync(self)->state);
+    std::unique_lock<std::mutex> lock(state->mtx);
+    state->cv.wait(lock, [&] { return state->count == 0; });
+}
+
+// CountdownEvent.Wait(int millisecondsTimeout): 0 = non-blocking probe;
+// -1 = infinite; < -1 or > int32 max -> ArgumentOutOfRangeException. Returns
+// false on timeout. (net48: Timeout.Infinite = -1.)
+bool icall_synclite_countdownevent_wait_ms(Il2CppObject* self, int32_t millisecondsTimeout)
+{
+    if (millisecondsTimeout < -1)
+    {
+        il2cpp_throw_argument_out_of_range_exception(
+            "millisecondsTimeout", "The timeout must be -1, 0 or a positive value.");
+    }
+    auto* state = static_cast<CountdownState*>(AsSync(self)->state);
+    std::unique_lock<std::mutex> lock(state->mtx);
+    if (state->count == 0)
+    {
+        return true;
+    }
+    if (millisecondsTimeout == 0)
+    {
+        return false;
+    }
+    if (millisecondsTimeout == -1)
+    {
+        state->cv.wait(lock, [&] { return state->count == 0; });
+        return true;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    return state->cv.wait_until(lock, now + std::chrono::milliseconds(millisecondsTimeout),
+                               [&] { return state->count == 0; });
+}
+
+// CountdownEvent.Wait(TimeSpan timeout): TotalMilliseconds truncates toward
+// zero (ticks / 10000); Timeout.InfiniteTimeSpan (-10000 ticks) converts to
+// exactly -1; outside [-1, int32 max] -> ArgumentOutOfRangeException("timeout")
+// -- the same conversion as the WaitHandle/Monitor TimeSpan overloads.
+bool icall_synclite_countdownevent_wait_timespan(Il2CppObject* self, int64_t ticks)
+{
+    const int64_t ms = ticks / 10000LL;
+    if (ms < -1LL || ms > 2147483647LL)
+    {
+        il2cpp_throw_argument_out_of_range_exception("timeout", nullptr);
+    }
+    return icall_synclite_countdownevent_wait_ms(self, static_cast<int32_t>(ms));
 }
 
 //------------------------------------------------------------------------------

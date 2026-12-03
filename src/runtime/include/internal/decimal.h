@@ -48,7 +48,7 @@
 // decimalrem (轮 96): decimal.GetBits returns a GC-managed array; the return
 // type lives at il2cpp:: scope (il2cpp_array.h), forward-declared here so the
 // icall signature below can name it.
-namespace il2cpp { struct Il2CppArray; }
+namespace il2cpp { struct Il2CppArray; struct Il2CppObject; }
 
 namespace il2cpp { namespace runtime {
 
@@ -147,6 +147,18 @@ void icall_decimal_ctor_uint64(Il2CppDecimal* out, uint64_t value);
 // scale > 28 -> ArgumentOutOfRangeException.
 void icall_decimal_ctor_5(Il2CppDecimal* out, int32_t lo, int32_t mid,
                           int32_t hi, bool isNegative, uint8_t scale);
+
+// 轮 127: Decimal(int[] bits) ctor (Decimal.cs:260-268) -- the four-word
+// constructor newobj Decimal(int[] bits). net48 measured contract:
+//   null bits           -> ArgumentNullException
+//   length != 4         -> ArgumentException
+//   scale > 28          -> ArgumentException
+//   reserved flags bits -> ArgumentException (anything outside bit31 sign +
+//                          bits16-23 scale; il2cpp_decimal_is_valid_flags)
+//   otherwise           -> the 16-byte image is the four words verbatim
+//                          ({lo, mid, hi, flags}).
+// The array element read is the same int32[] path icall_decimal_get_bits uses.
+void icall_decimal_ctor_bits(Il2CppDecimal* out, il2cpp::Il2CppObject* bits);
 
 // --- T1: truncating conversions (Decimal.cs:763-871) ------------------------
 // Truncate towards zero, then range check; out of range -> OverflowException.

@@ -84,12 +84,16 @@ public class MethodMapTestsThreadPool
     }
 
     [Fact]
-    public void Resolve_UnknownName_FallsBackToGeneratedName()
+    public void Resolve_UnknownName_IsLoudWhitelist()
     {
-        var resolved = ResolveMember(Synthesize("RegisterWaitForSingleObject", Sig(0x00, B(0x1C))), "RegisterWaitForSingleObject");
+        // RegisterWaitForSingleObject needs the ThreadPool callback queue, which
+        // this AOT synchronous-completion model does not have -- LOUD, never a
+        // generated-name phantom.
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("RegisterWaitForSingleObject", Sig(0x00, B(0x1C))), "RegisterWaitForSingleObject"));
 
-        Assert.StartsWith("System_Threading_ThreadPool_", resolved.CppName);
-        Assert.Matches("^[A-Za-z_][A-Za-z0-9_]*$", resolved.CppName);
+        Assert.Contains("System.Threading.ThreadPool.RegisterWaitForSingleObject", ex.Message);
+        Assert.Contains("whitelist", ex.Message);
     }
 
     //--------------------------------------------------------------------------

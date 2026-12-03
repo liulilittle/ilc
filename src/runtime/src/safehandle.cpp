@@ -9,6 +9,9 @@
 
 #include "safehandle.h"
 #include "il2cpp_exception_ext.h"
+#include "il2cpp_object.h"
+#include "il2cpp_metadata.h"
+#include "il2cpp_runtime.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -120,6 +123,60 @@ void icall_safehandle_dangerous_release(Il2CppObject* self)
 }
 
 void icall_safehandle_set_handle_as_invalid(Il2CppObject* self)
+{
+    if (self == nullptr)
+    {
+        il2cpp_throw_null_reference_exception(nullptr);
+    }
+    FindOrCreate(self).closed = true;
+}
+
+// icall_safehandle_create(): allocate a fresh SafeHandle object (refCount=1,
+// closed=false). Used by FileStream.get_SafeFileHandle.
+Il2CppObject* icall_safehandle_create()
+{
+    // Allocate a fresh managed object to serve as the SafeHandle receiver. It
+    // rides the System.Object layout; the side table keys on its address.
+    Il2CppObject* obj = reinterpret_cast<Il2CppObject*>(
+        il2cpp_object_new(&System_Object_class));
+    FindOrCreate(obj);
+    return obj;
+}
+
+// icall_safehandle_create_invalid(): allocate a SafeHandle already marked
+// closed (for closed/null streams).
+Il2CppObject* icall_safehandle_create_invalid()
+{
+    Il2CppObject* obj = reinterpret_cast<Il2CppObject*>(
+        il2cpp_object_new(&System_Object_class));
+    HandleEntry& e = FindOrCreate(obj);
+    e.closed = true;
+    return obj;
+}
+
+// icall_safehandle_dangerous_is_closed(self): 1 if the handle entry is closed.
+int32_t icall_safehandle_dangerous_is_closed(Il2CppObject* self)
+{
+    if (self == nullptr)
+    {
+        il2cpp_throw_null_reference_exception(nullptr);
+    }
+    HandleEntry* e = Find(self);
+    return (e != nullptr && e->closed) ? 1 : 0;
+}
+
+// icall_safehandle_dangerous_is_invalid(self): the minimal model stores only
+// { refCount, closed } per handle, so IsInvalid answers the closed bit -- a
+// closed handle reads invalid; an open one with no OS value read valid.
+int32_t icall_safehandle_dangerous_is_invalid(Il2CppObject* self)
+{
+    return icall_safehandle_dangerous_is_closed(self);
+}
+
+// icall_safehandle_close(self): mark closed (idempotent). The minimal model has
+// no ReleaseHandle subclass override, so Close/Dispose collapse to the same
+// state transition as SetHandleAsInvalid.
+void icall_safehandle_close(Il2CppObject* self)
 {
     if (self == nullptr)
     {

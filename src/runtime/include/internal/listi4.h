@@ -214,6 +214,25 @@ int32_t il2cpp_list_i4_binary_search(Il2CppObject* self, int32_t value);
 void il2cpp_list_i4_sort_comparison(Il2CppObject* self, Il2CppObject* comparison);
 void il2cpp_list_i4_sort_range_comparer(Il2CppObject* self, int32_t index, int32_t count, Il2CppObject* comparer);
 
+// TrimExcess(): shrink the items array to Count when Count is below 90% of
+// the current capacity (net48: `if (count < capacity * 0.9) Capacity = count`,
+// evaluated in integer arithmetic as count * 10 < capacity * 9). A count at
+// or above the threshold is a no-op; Count 0 yields a zero-length array.
+void il2cpp_list_i4_trim_excess(Il2CppObject* self);
+
+// AsReadOnly(): a ReadOnlyCollection<T> VIEW over this list (net48 wraps the
+// List<T> itself). Routes to il2cpp_readonlycollection_create_list.
+Il2CppObject* il2cpp_list_i4_as_readonly(Il2CppObject* self);
+
+// ConvertAll<TOutput>(Converter<int,TOutput>): a NEW List<TOutput> whose
+// element i is converter(element i). 'outKind' selects the result storage:
+//   0 -> a listi4 result (TOutput is int32; the element crosses unboxed)
+//   1 -> a listobj reference result (TOutput is a managed reference; the
+//        converter's object result is stored directly)
+// Any other kind is rejected (NotSupportedException) -- the value families
+// would need a per-family result constructor the caller does not name.
+Il2CppObject* il2cpp_list_i4_convert_all(Il2CppObject* self, Il2CppObject* converter, int32_t outKind);
+
 // Enumerator members (the generated code passes (&loc) where loc is an
 // Il2CppObject* reference slot; the "deref:r" cast dereferences to the
 // enumerator object pointer, so the icall receives Il2CppObject*).

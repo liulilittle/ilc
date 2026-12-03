@@ -208,7 +208,24 @@ public static partial class MethodRefResolver
             // (NumberStyles.Integer = 7) ride the styles slot as a literal --
             // the same value the (string, IFormatProvider) arm injects.
             if (ps.Length == 1 && ps[0] == 0x0E)
-                return isUnsigned64
+                // arrayc1 (轮235): Int32::Parse(string) as a METHOD-GROUP
+                // delegate target (Array.ConvertAll<string,int>(src, int.Parse))
+                // must take the 1-parameter icall -- the delegate ABI invokes
+                // methodPtr with exactly one argument (ConvertAllStrI4Fn in
+                // arrayext2.cpp:97). icall_narrow_parse_styles declares 4
+                // parameters (text, styles, kind, isTry), so a delegate bound
+                // to it read uninitialized registers for styles/kind/isTry
+                // (DIAG: styles=0x136df5b0) and threw the undefined-NumberStyles
+                // ArgumentException. icall_string_parse_int32_provider is the
+                // net48-equivalent 1-parameter Integer-styles parser
+                // (parse.cpp:497; null -> ArgumentNullException -- the SAME
+                // contract TryMapIntegerParse's narrow engine gives the
+                // direct-call form), and it matches the delegate function
+                // pointer signature for both direct call (single argument) and
+                // delegate invocation.
+                return owner == "System.Int32"
+                    ? I("il2cpp::runtime::icall_string_parse_int32_provider", 1, true, false, false, new[] { sObj }, "i")
+                    : isUnsigned64
                     ? I("il2cpp::runtime::icall_string_parse_uint64_provider", 1, true, false, false,
                         new[] { sObj }, "l")
                     : is64

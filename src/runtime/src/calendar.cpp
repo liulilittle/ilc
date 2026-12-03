@@ -267,4 +267,23 @@ Il2CppDateTime icall_calendar_to_datetime(Il2CppObject* self, int32_t year, int3
     return icall_datetime_from_ymdhms_ms(year, month, day, hour, minute, second, millisecond);
 }
 
+// net48 Calendar.ToDateTime(..., era): the era must belong to the calendar's
+// Eras; the model has only GregorianCalendar (Eras == [1]). Invalid -> AOORE.
+Il2CppDateTime icall_calendar_to_datetime_era(Il2CppObject* self, int32_t year, int32_t month,
+                                              int32_t day, int32_t hour, int32_t minute,
+                                              int32_t second, int32_t millisecond, int32_t era)
+{
+    if (self == nullptr)
+    {
+        il2cpp_throw_null_reference_exception(nullptr);
+    }
+    il2cpp_calendar_register_classes();
+    if (era != 1)
+    {
+        il2cpp_throw_argument_out_of_range_exception(
+            "era", "The era value is not part of the calendar's supported eras.");
+    }
+    return icall_datetime_from_ymdhms_ms(year, month, day, hour, minute, second, millisecond);
+}
+
 }} // namespace il2cpp::runtime

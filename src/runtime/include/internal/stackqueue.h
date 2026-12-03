@@ -179,6 +179,41 @@ void il2cpp_queue_clear(Il2CppObject* self);
 Il2CppObject* il2cpp_queue_to_array(Il2CppObject* self);
 
 //------------------------------------------------------------------------------
+// The remaining net48 public Stack / Queue surface (Clone / CopyTo /
+// Synchronized / IsSynchronized / SyncRoot / TrimToSize).
+//
+// MEASURED .NET Framework 4.8 contract (Reference Source collections_queue.cs
+// / collections_stack.cs):
+//   * Clone(): a SHALLOW copy -- a fresh container with the same COUNT and
+//     the SAME element references; a mutation of either container's own
+//     element set does not affect the other. Returns the concrete type.
+//   * CopyTo(Array, int): copies the elements in ENUMERATION order (Stack:
+//     top-of-stack first; Queue: front/head first, ring-aware) into 'array'
+//     starting at 'index'. A null array -> ArgumentNullException; a negative
+//     index or an array too short -> ArgumentException (net48 messages); a
+//     destination that is not a reference array -> ArrayTypeMismatchException.
+//   * Synchronized(container): returns the ARGUMENT UNCHANGED (net48's
+//     ICollection.Synchronized for these non-generic containers is the
+//     identity -- unlike Hashtable there is no wrapper model).
+//   * get_IsSynchronized: always FALSE on net48.
+//   * get_SyncRoot: the container ITSELF (a stable per-container object).
+//   * TrimToSize() (Queue only): re-lays the ring into an exact-count array
+//     (head 0); an exact-fit queue is a no-op; count/element order unchanged.
+//------------------------------------------------------------------------------
+Il2CppObject* il2cpp_stack_clone(Il2CppObject* self);
+void il2cpp_stack_copy_to(Il2CppObject* self, Il2CppObject* array, int32_t index);
+bool il2cpp_stack_get_is_synchronized(Il2CppObject* self);
+Il2CppObject* il2cpp_stack_get_sync_root(Il2CppObject* self);
+Il2CppObject* il2cpp_stack_synchronized(Il2CppObject* self);
+
+Il2CppObject* il2cpp_queue_clone(Il2CppObject* self);
+void il2cpp_queue_copy_to(Il2CppObject* self, Il2CppObject* array, int32_t index);
+bool il2cpp_queue_get_is_synchronized(Il2CppObject* self);
+Il2CppObject* il2cpp_queue_get_sync_root(Il2CppObject* self);
+Il2CppObject* il2cpp_queue_synchronized(Il2CppObject* self);
+void il2cpp_queue_trim_to_size(Il2CppObject* self);
+
+//------------------------------------------------------------------------------
 // G4: generic-domain membership (Queue<T>/Stack<T>.Contains). Equality over
 // the element slots is Object.Equals value semantics for the AOT domains in
 // use (the ArrayList.Contains convention): pointer identity, ordinal string

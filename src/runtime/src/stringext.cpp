@@ -34,6 +34,8 @@
 
 #include "il2cpp_exception.h"
 #include "il2cpp_gc.h"
+#include "il2cpp_runtime.h"
+#include "il2cpp_gcroot.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -1398,6 +1400,113 @@ Il2CppString* icall_string_join_range_c(char16_t separator, Il2CppArray* values,
     Il2CppArray* sub = SliceRefArray(values, startIndex, count);
     // The char-separator join lives in the concat domain (il2cpp_concat.h).
     return il2cpp_string_builder_join(separator, reinterpret_cast<Il2CppObject*>(sub));
+}
+
+//------------------------------------------------------------------------------
+// String.GetEnumerator() -- System.CharEnumerator (轮 128).
+//
+// The enumerator is a managed object wrapping a char[] SNAPSHOT of the
+// receiver's UTF-16 units plus a cursor. Physical shape == Il2CppArrayEnumerator
+// (sortedlist.h: header + array ref at slot 1 + int32 cursor), so the GC
+// bitmap is bit 1. A dedicated descriptor (System.CharEnumerator) and icalls:
+// get_Current returns a char16_t VALUE (not a managed reference) and throws
+// InvalidOperationException outside the walk (before the first MoveNext /
+// after exhaustion), which the array enumerator does NOT do.
+//------------------------------------------------------------------------------
+struct Il2CppCharEnumerator
+{
+    Il2CppObject obj;      // object header (klass pointer)
+    Il2CppArray* array;    // the char[] snapshot (GC ref, bitmap bit 1)
+    int32_t index;         // next index to return (-1 = before the first)
+};
+
+il2cpp::Il2CppClass System_CharEnumerator_class = {
+    "System.CharEnumerator",
+    static_cast<int32_t>(sizeof(Il2CppCharEnumerator)),
+    0b00010u,                       // refFieldBitmap: bit 1 = array
+    1,                              // refFieldCount
+    nullptr,                        // baseClass
+    nullptr,                        // vtable
+    0,                              // vtableSize
+    nullptr,                        // interfaces
+    0,                              // interfaceCount
+};
+
+static void EnsureCharEnumeratorRegistered()
+{
+    static bool registered = false;
+    if (registered) return;
+    il2cpp_class_register(&System_CharEnumerator_class);
+    registered = true;
+}
+
+Il2CppObject* icall_string_get_enumerator(Il2CppObject* self)
+{
+    // net48: GetEnumerator() on a null string throws NullReferenceException.
+    ThrowIfNullReceiver(self);
+    auto* s = AsString(self);
+    EnsureCharEnumeratorRegistered();
+    GcRoot<Il2CppObject*> root(self, "icall_string_get_enumerator");
+    Il2CppCharEnumerator* en = reinterpret_cast<Il2CppCharEnumerator*>(
+        il2cpp_object_new(&System_CharEnumerator_class));
+    self = root.Get();
+    s = AsString(self);
+    // Build the char[] snapshot inline rather than calling
+    // icall_string_to_char_array: that helper unconditionally takes
+    // elem-0's address, which throws IndexOutOfRange on a 0-length array
+    // (an empty string's GetEnumerator is legal -- net48 returns an
+    // enumerator whose first MoveNext is false).
+    const int32_t len = s->length;
+    Il2CppArray* chars = il2cpp_array_new(nullptr, sizeof(char16_t), false, len);
+    if (len > 0)
+    {
+        auto* dst = reinterpret_cast<char16_t*>(il2cpp_array_get_elem_ptr(chars, 0));
+        for (int32_t i = 0; i < len; ++i)
+            dst[i] = s->chars[i];
+    }
+    en->array = chars;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&en->array),
+                         reinterpret_cast<Il2CppObject*>(en->array));
+    en->index = -1;
+    return reinterpret_cast<Il2CppObject*>(en);
+}
+
+int32_t il2cpp_char_enumerator_move_next(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppCharEnumerator* en = reinterpret_cast<Il2CppCharEnumerator*>(self);
+    ++en->index;
+    return en->index < en->array->length ? 1 : 0;
+}
+
+int32_t il2cpp_char_enumerator_get_current(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppCharEnumerator* en = reinterpret_cast<Il2CppCharEnumerator*>(self);
+    // net48: get_Current before the first MoveNext / after exhaustion throws
+    // InvalidOperationException.
+    if (en->index < 0 || en->index >= en->array->length)
+    {
+        il2cpp_throw_new(
+            "System.InvalidOperationException,System.InvalidOperationException,System.SystemException,System.Exception",
+            "Enumeration has not started. Call MoveNext first.");
+    }
+    return static_cast<int32_t>(
+        reinterpret_cast<char16_t*>(en->array->data)[en->index]);
+}
+
+void il2cpp_char_enumerator_reset(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    reinterpret_cast<Il2CppCharEnumerator*>(self)->index = -1;
+}
+
+// CharEnumerator.Dispose() (轮204): net48/netcore only null the source string
+// field. This model's enumerator already holds a self-contained char[] SNAPSHOT,
+// so Dispose is a no-op.
+void il2cpp_char_enumerator_dispose(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
 }
 
 } // namespace runtime

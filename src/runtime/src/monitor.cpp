@@ -696,4 +696,49 @@ bool il2cpp_monitor_wait_exit(Il2CppObject* obj, int32_t timeoutMs, int32_t exit
     return il2cpp_monitor_wait(obj, timeoutMs);
 }
 
+//------------------------------------------------------------------------------
+// Monitor.IsEntered / TryEnter(TimeSpan) / Wait(TimeSpan, bool) -- net48
+// (轮 111).
+//------------------------------------------------------------------------------
+bool il2cpp_monitor_is_entered(Il2CppObject* obj)
+{
+    if (obj == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("obj");
+    }
+    const int32_t me = CurrentThreadId();
+    TableGuard guard;
+    MonitorEntry* e = FindEntry(obj);
+    return e != nullptr && e->ownerThreadId == me;
+}
+
+bool il2cpp_monitor_try_enter_timespan(Il2CppObject* obj, int64_t ticks, bool* lockTaken)
+{
+    CheckLockTaken(lockTaken); // net48 ordering: the lockTaken check beats null and timeout
+    // Tick conversion identical to il2cpp_monitor_wait_timespan (net48
+    // TotalMilliseconds truncation; Timeout.InfiniteTimeSpan -> -1).
+    const int64_t ms = ticks / 10000LL;
+    if (ms < -1LL || ms > 2147483647LL)
+    {
+        il2cpp_throw_argument_out_of_range_exception("timeout", nullptr);
+    }
+    const bool acquired = il2cpp_monitor_try_enter(obj, static_cast<int32_t>(ms));
+    if (lockTaken != nullptr)
+    {
+        *lockTaken = acquired;
+    }
+    return acquired;
+}
+
+bool il2cpp_monitor_wait_timespan_exit(Il2CppObject* obj, int64_t ticks, int32_t exitContext)
+{
+    const int64_t ms = ticks / 10000LL;
+    if (ms < -1LL || ms > 2147483647LL)
+    {
+        il2cpp_throw_argument_out_of_range_exception("timeout", nullptr);
+    }
+    (void)exitContext; // no sync contexts modeled -- exact no-op
+    return il2cpp_monitor_wait(obj, static_cast<int32_t>(ms));
+}
+
 }} // namespace il2cpp::runtime

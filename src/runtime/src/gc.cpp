@@ -355,11 +355,13 @@ int32_t SizeBucket(size_t size)
 // silently dropping a root would leave dangling pointers, which is strictly
 // worse than aborting, and an unbounded dynamic table would make OOM behavior
 // undefined (constraint #12: static storage only).
-constexpr int32_t kMaxStaticRoots = 4096;
+// constexpr int32_t kMaxStaticRoots = 4096; // 32 KB .bss
+constexpr int32_t kMaxStaticRoots = 262144; // 4 MB .bss; absorbs exception/lambda bursts (lockperf lp_exc_count: 2400 x 6 = 14400 roots)
 constexpr int32_t kMaxRootRanges  = 16384;
 
 void**      g_staticRoots[kMaxStaticRoots];
 int32_t     g_staticRootCount = 0;
+static std::mutex g_staticRootMutex;
 
 struct RootRange
 {
@@ -927,7 +929,7 @@ bool IsPinned(Il2CppObject* obj)
 // collection; the reentrancy guard in RunPendingFinalizers skips re-entry
 // and the Running state protects the in-flight object from the nested sweep.
 //------------------------------------------------------------------------------
-constexpr int32_t kMaxFinalizers = 256; // fixed static table (constraint #12)
+constexpr int32_t kMaxFinalizers = 8192; // fixed static table; absorbs exception bursts (lockperf lp_exc_count: 2400 exceptions each finalizer-armed)
 // Ceiling on the per-object queued-run counter. A re-register loop must not be
 // able to overflow 'owed'; net48 has no observable limit either, but a finite
 // clamp keeps the fixed-size entry arithmetic sound (an object that really
@@ -1854,6 +1856,7 @@ void il2cpp_gc_add_static_root(void** addr)
     {
         return;
     }
+    std::lock_guard<std::mutex> lock(g_staticRootMutex);
     for (int32_t i = 0; i < g_staticRootCount; ++i)
     {
         if (g_staticRoots[i] == addr)
@@ -1880,6 +1883,7 @@ void il2cpp_gc_remove_static_root(void** addr)
     {
         return;
     }
+    std::lock_guard<std::mutex> lock(g_staticRootMutex);
     for (int32_t i = 0; i < g_staticRootCount; ++i)
     {
         if (g_staticRoots[i] == addr)

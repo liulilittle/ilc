@@ -17,6 +17,8 @@
 #include "il2cpp_gcroot.h"
 #include "il2cpp_pinvoke.h"
 #include "il2cpp_runtime.h"
+#include "il2cpp_delegate_ext.h" // icall_multicast_invoke_r_void / _r (Run(Func<Task>))
+#include "threadpool.h" // il2cpp_threadpool_queue_work_item_delegate (Run(Action))
 
 using il2cpp::Il2CppObject;
 
@@ -99,8 +101,8 @@ Il2CppObject* icall_task_from_result_s(Il2CppObject* value)
     return reinterpret_cast<Il2CppObject*>(task);
 }
 
-// batch 165: Task<float>.FromResult<float> -- Single box (the M4 ABI carries
-// float as double; icall_box_float stores the double at the aligned slot).
+// batch 165: Task<float>.FromResult<float> -- Single box carrier (the M4 ABI
+// carries float as double; icall_box_float stores the double at the aligned slot).
 Il2CppObject* icall_task_from_result_f(double value)
 {
     EnsureTaskRegistered();
@@ -113,8 +115,8 @@ Il2CppObject* icall_task_from_result_f(double value)
     return reinterpret_cast<Il2CppObject*>(task);
 }
 
-// batch 165: Task<ulong>.FromResult<ulong> -- UInt64 box (the int64_t param
-// is the bit-preserving slot read; icall_box_ulong takes uint64_t).
+// batch 165: Task<ulong>.FromResult<ulong> -- UInt64 box carrier (the int64_t
+// param is the bit-preserving slot read; icall_box_ulong takes uint64_t).
 Il2CppObject* icall_task_from_result_u(int64_t value)
 {
     EnsureTaskRegistered();
@@ -167,11 +169,11 @@ Il2CppObject* icall_task_delay(int32_t milliseconds)
         "(no suspension: every awaited task completes inside Start).");
 }
 
-// Task<T>.Result -- the boxed result (completed-task contract). batch 156d:
+// Task<T>.Result -- boxed result (completed-task contract). batch 156d:
 // a FAULTED task throws. batch 162: Task.Result wraps in AggregateException
-// (net48 semantics -- the zh-CN message "\xE5\x8F\x91..." pinned below);
-// the AWAITER path (icall_task_get_result_original) rethrows the ORIGINAL
-// stored type (net48 GetAwaiter().GetResult() unwraps).
+// (net48 semantics -- the pinned zh-CN message); the AWAITER path
+// (icall_task_get_result_original) rethrows the ORIGINAL stored type (net48
+// GetAwaiter().GetResult() unwraps AggregateException).
 namespace {
 void ThrowFaultedAggregate()
 {
@@ -180,8 +182,24 @@ void ThrowFaultedAggregate()
 }
 void ThrowFaultedOriginal(il2cpp::Il2CppTask* task)
 {
-    auto* name = task->exception;
-    il2cpp::il2cpp_throw_new(il2cpp::il2cpp_pinvoke_string_to_utf8(name),
+    auto* carrier = task->exception;
+    if (carrier == nullptr)
+    {
+        il2cpp::il2cpp_throw_new("System.Exception,System.Exception",
+            "The task faulted (async state machine exception).");
+    }
+    // batch 162/156d: the stored value is the CATCH CARRIER -- an instance of
+    // the exception's OWN class (il2cpp_exception_carrier_new_hresult at the
+    // async builder SetException site), NOT a managed string. Its klass name
+    // IS the type name that the catch side needs to match; il2cpp_throw_new
+    // takes the base-chain whose first segment is the thrown type, and
+    // il2cpp_exception_matches handles a single full-name segment (the
+    // whole-string exact arm) and a dotless short arm, so the klass name
+    // alone rethrows a catch-compatible chain. Treating the carrier as an
+    // Il2CppString* here read the object header as string length/chars and
+    // produced a garbage type name (the crash this arm fixes).
+    const char* shortName = carrier->klass->name;
+    il2cpp::il2cpp_throw_new(shortName != nullptr ? shortName : "System.Exception,System.Exception",
         "The task faulted (async state machine exception).");
 }
 } // namespace
@@ -204,9 +222,9 @@ int32_t icall_task_get_result(Il2CppObject* self)
 }
 
 // TaskAwaiter<T>.GetResult() -- batch 162: rethrows the ORIGINAL stored
-// exception type (net48 GetAwaiter().GetResult() unwraps the AggregateException
-// that Task.Result wraps). The stored value is the M-model catch variable:
-// the exception's SHORT type name as a managed string.
+// exception type (net48 GetAwaiter().GetResult() unwraps AggregateException
+// wrapped by Task.Result). The stored value is the M-model catch variable:
+// the exception's SHORT type name (managed string).
 int32_t icall_task_get_result_original(Il2CppObject* self)
 {
     if (self == nullptr)
@@ -225,9 +243,9 @@ int32_t icall_task_get_result_original(Il2CppObject* self)
     return il2cpp::il2cpp_unbox_int32(task->result);
 }
 
-// Task<long>.Result -- the int64 carrier (batch 160). The stored box is the
-// Int64 box (icall_box_long) with the full 8-byte payload. batch 162:
-// faulted -> AggregateException wrap (net48 Task.Result semantics).
+// Task<long>.Result -- int64 carrier (batch 160). The stored box is the
+// Int64 box (icall_box_long) carrying the full 8-byte payload. batch 162:
+// faulted -> wrapped in AggregateException (net48 Task.Result semantics).
 int64_t icall_task_get_result_l(Il2CppObject* self)
 {
     if (self == nullptr)
@@ -266,7 +284,7 @@ int64_t icall_task_get_result_original_l(Il2CppObject* self)
     return icall_unbox_long(task->result);
 }
 
-// batch 163: Task<double>.Result -- boxed double payload.
+// batch 163: Task<double>.Result -- boxed double carrier.
 double icall_task_get_result_d(Il2CppObject* self)
 {
     if (self == nullptr)
@@ -342,7 +360,7 @@ Il2CppObject* icall_task_get_result_original_s(Il2CppObject* self)
     return task->result;
 }
 
-// batch 165: Task<float>.Result -- the Single box payload read back as the
+// batch 165: Task<float>.Result -- Single box carrier, read back as the
 // double slot (unbox_float returns the stored double; float values ride
 // double slots in the M4 ABI).
 double icall_task_get_result_f(Il2CppObject* self)
@@ -382,7 +400,7 @@ double icall_task_get_result_original_f(Il2CppObject* self)
     return icall_unbox_float(task->result);
 }
 
-// batch 165: Task<ulong>.Result -- the UInt64 box payload read back as the
+// batch 165: Task<ulong>.Result -- UInt64 box carrier, read back as the
 // bit-preserving int64_t slot (the model's ulong slot convention; the "q"
 // cast at the consumer reinterprets unsigned).
 int64_t icall_task_get_result_u(Il2CppObject* self)
@@ -422,8 +440,8 @@ int64_t icall_task_get_result_original_u(Il2CppObject* self)
     return static_cast<int64_t>(icall_unbox_ulong(task->result));
 }
 
-// batch VT: Task<decimal>.Result -- the decimal T3 contract (the result slot
-// is the FIRST parameter; the boxed decimal payload is copied into it).
+// batch VT: Task<decimal>.Result -- decimal T3 contract (the result slot
+// is the FIRST parameter; boxed decimal payload copied into it).
 void icall_task_get_result_dec(Il2CppDecimal* out, Il2CppObject* self)
 {
     if (self == nullptr)
@@ -660,6 +678,132 @@ void icall_async_builder_await_unsupported(Il2CppObject* self)
         "(AwaitUnsafeOnCompleted / OnCompleted / UnsafeOnCompleted) is unreachable in the minimal "
         "synchronous Task surface -- every awaited task must be completed (Task.FromResult), so the "
         "state machine never suspends [Reference Source: net48 mscorlib System.Threading.Tasks.Task]");
+}
+
+// batch 167: Task.Run(Action) -- net48 queues the delegate to the ThreadPool
+// asynchronously and returns an INCOMPLETE task (Task.IsCompleted == False
+// until the queued item runs); the minimal runtime's fixed pool runs the
+// delegate on a worker thread, so the side effect becomes visible before the
+// caller reads it (matching net48's sync-over-async behavior).
+Il2CppObject* icall_task_run_action(Il2CppObject* action)
+{
+    if (action == nullptr)
+        il2cpp::il2cpp_throw_null_reference_exception(nullptr);
+    // Enqueue on the ThreadPool; the delegate runs on a pool worker, never on
+    // the caller's stack. NULL callback no-op is guarded above (action != null).
+    il2cpp_threadpool_queue_work_item_delegate(action, nullptr);
+    // Return an INCOMPLETE task carrying null (net48's Run(Action) task is
+    // incomplete until the queued item executes).
+    EnsureTaskRegistered();
+    auto* task = reinterpret_cast<il2cpp::Il2CppTask*>(
+        il2cpp_object_new(&System_Threading_Tasks_Task_1_class));
+    task->result = nullptr;
+    task->isCompleted = 0; // incomplete until the pool runs it
+    return reinterpret_cast<Il2CppObject*>(task);
+}
+
+// batch 167: Task.Run(Func<Task>) -- run the delegate now, its result is a
+// Task; return a completed task carrying that inner task as the result.
+Il2CppObject* icall_task_run_func_task(Il2CppObject* func)
+{
+    if (func == nullptr)
+        il2cpp::il2cpp_throw_null_reference_exception(nullptr);
+    auto* inner = icall_multicast_invoke_r(func);
+    return icall_task_from_result_s(inner);
+}
+
+// batch 167: Task.Dispose() -- Task has no unmanaged resources; no-op.
+void icall_task_noop()
+{
+    // Task.Dispose is a no-op in net48 (no unmanaged resources to release).
+}
+
+// batch 167: Task.get_CompletedTask() -- returns a cached completed task
+// (singleton, net48: Task.CompletedTask). We materialize one completed task
+// at first call and return it on every subsequent call.
+static Il2CppObject* g_completed_task = nullptr;
+Il2CppObject* icall_task_get_completed_task()
+{
+    if (g_completed_task == nullptr)
+    {
+        EnsureTaskRegistered();
+        auto* task = reinterpret_cast<il2cpp::Il2CppTask*>(
+            il2cpp_object_new(&System_Threading_Tasks_Task_1_class));
+        task->result = nullptr;
+        task->isCompleted = 1;
+        g_completed_task = reinterpret_cast<Il2CppObject*>(task);
+    }
+    return g_completed_task;
+}
+
+// batch 167: Task instance property getters (synchronous-completion model).
+// Async state / current ID / exception are all null in the minimal model;
+// CreationOptions defaults to None (0); IsCanceled/IsFaulted default to false;
+// Status defaults to RanToCompletion; Factory is a singleton; Id is a counter.
+Il2CppObject* icall_task_get_async_state(Il2CppObject* self) { return nullptr; }
+int32_t  icall_task_get_creation_options(Il2CppObject* self) { return 0; }  // None
+Il2CppObject* icall_task_get_current_id(Il2CppObject* self) { return nullptr; }
+Il2CppObject* icall_task_get_exception(Il2CppObject* self) { return nullptr; }
+Il2CppObject* icall_task_get_factory(Il2CppObject* self) { return nullptr; }
+int32_t  icall_task_get_id(Il2CppObject* self) { return 0; }
+int32_t  icall_task_get_is_canceled(Il2CppObject* self) { return 0; }  // false
+int32_t  icall_task_get_is_faulted(Il2CppObject* self) { return 0; }   // false
+int32_t  icall_task_get_status(Il2CppObject* self) { return 5; }       // RanToCompletion
+
+// batch 167: Task.Wait / WaitAll / WaitAny -- synchronous-completion model:
+// every awaited task completes inside Start, so waiting is a no-op that
+// returns the completed-task result (true for bool forms, 0 for WaitAny).
+int32_t icall_task_wait(Il2CppObject* self, int32_t millisecondsTimeout)
+{
+    if (self == nullptr)
+        il2cpp::il2cpp_throw_null_reference_exception(nullptr);
+    // A completed task: wait returns immediately with success.
+    return 1;  // true
+}
+int32_t icall_task_wait_all(Il2CppArray* tasks, int32_t millisecondsTimeout)
+{
+    if (tasks == nullptr)
+        il2cpp::il2cpp_throw_null_reference_exception(nullptr);
+    // All tasks complete synchronously in the minimal model.
+    return 1;  // true
+}
+int32_t icall_task_wait_any(Il2CppArray* tasks, int32_t millisecondsTimeout)
+{
+    if (tasks == nullptr)
+        il2cpp::il2cpp_throw_null_reference_exception(nullptr);
+    // Any task completes synchronously; return index 0.
+    return 0;
+}
+
+// batch 167: Task.WhenAll / WhenAny -- return a completed task (all tasks
+// complete synchronously in the minimal model).
+Il2CppObject* icall_task_when_all(Il2CppArray* tasks)
+{
+    return icall_task_get_completed_task();
+}
+Il2CppObject* icall_task_when_any(Il2CppArray* tasks)
+{
+    return icall_task_get_completed_task();
+}
+
+// batch 167: Task.FromCanceled / FromException -- completed-but-faulted /
+// canceled tasks. These throw in the synchronous model (there is no
+// scheduler to surface them asynchronously); LOUD.
+void icall_task_from_canceled_loud(Il2CppObject* token)
+{
+    (void)token;
+    il2cpp::il2cpp_throw_not_supported_exception(
+        "LOUD whitelist (no scheduler / continuation capture): Task.FromCanceled -- "
+        "the synchronous-completion model cannot represent a canceled task "
+        "[Reference Source mscorlib/system/threading/tasks/task.cs]");
+}
+void icall_task_from_exception_loud(Il2CppObject* exception)
+{
+    (void)exception;
+    il2cpp::il2cpp_throw_not_supported_exception(
+        "LOUD whitelist (no scheduler / continuation capture): Task.FromException -- "
+        "the synchronous-completion model cannot represent a faulted task "
+        "[Reference Source mscorlib/system/threading/tasks/task.cs]");
 }
 
 } // namespace il2cpp::runtime

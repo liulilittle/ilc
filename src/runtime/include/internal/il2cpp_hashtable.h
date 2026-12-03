@@ -102,17 +102,43 @@
 
 #include "il2cpp_array.h"
 #include "il2cpp_object.h"
+#include "serialization.h" // System_Runtime_Serialization_StreamingContext (轮 131)
 
 #include <cstdint>
 
 namespace il2cpp {
 
 // Managed non-generic hashtable (see header comment for layout + GC bitmap).
+//
+// nb115: the layout GREW by one slot when SyncRoot was wired. net48's
+// Hashtable.SyncRoot is a STABLE per-table object (ReferenceEquals(root, root)
+// is True, ReferenceEquals(root, table) is False -- probe-ht115/ht115p), so
+// the root is a field of the table, not a fresh allocation per access (the
+// ArrayList wrapper's fresh-object behavior is a different contract). A
+// Synchronized wrapper SHARES the wrapped table's root
+// (ReferenceEquals(wrapper.SyncRoot, table.SyncRoot) == True), which the
+// shared-bucket-array wrapper makes automatic.
 struct Il2CppHashtable
 {
-    Il2CppObject obj;      // object header (klass pointer)
-    Il2CppArray* buckets;  // reference array: bucket i = head of chain i
-    int32_t      count;    // number of key/value pairs
+    Il2CppObject obj;        // object header (klass pointer)
+    Il2CppArray* buckets;    // reference array: bucket i = head of chain i
+    Il2CppObject* syncRoot;  // the stable SyncRoot object (GC ref; never null)
+    int32_t      count;      // number of key/value pairs
+    // The wrapped SOURCE table for a Synchronized wrapper (a GC ref; null for
+    // a plain table). A wrapper's bucket array IS the source's array, and its
+    // count is read/written THROUGH this pointer (net48's wrapper is a live
+    // view -- a mutation through either is visible in both, measured ht115u).
+    Il2CppHashtable* source;
+    // Wrapper marker (NOT a GC reference -- an int32 tag):
+    //   0 = a plain Hashtable, 1 = a Synchronized wrapper.
+    int32_t      wrapperKind;
+};
+
+// The wrapper kinds (Il2CppHashtable::wrapperKind).
+enum Il2CppHashtableWrapperKind : int32_t
+{
+    kHashtablePlain = 0,
+    kHashtableSynchronizedWrapper = 1,
 };
 
 // One key/value pair; collision chains are singly linked through 'next'.
@@ -125,7 +151,7 @@ struct Il2CppHashEntry
 };
 
 // The System.Collections.Hashtable runtime descriptor (registered lazily on
-// first use; instanceSize 24, refFieldBitmap bit 1 -- see header comment).
+// first use; instanceSize 32, refFieldBitmap bits 1,2 -- see header comment).
 Il2CppClass* il2cpp_hashtable_class();
 
 namespace runtime {
@@ -178,6 +204,102 @@ Il2CppObject* icall_hashtable_get_values(Il2CppObject* self);
 // Clear(): drop every pair (all buckets become null; the entries become
 // unreachable and are reclaimed by the next collection). Count -> 0.
 void icall_hashtable_clear(Il2CppObject* self);
+
+//------------------------------------------------------------------------------
+// nb115: the remaining public Hashtable surface (Clone / Contains / CopyTo /
+// the three Is-* flags / SyncRoot / Synchronized).
+//
+// MEASURED net48 contract (probe-ht115 / ht115b-ht115t):
+//   * Clone(): a SHALLOW copy -- a fresh table with the same bucket count and
+//     the SAME key/value object references (c["a"]=99 leaves the source's
+//     "a" at 1; adding to either does not affect the other's Count).
+//   * Contains(key) is EXACTLY ContainsKey (same hash/equality walk); a null
+//     key throws ArgumentNullException, not false.
+//   * CopyTo(Array, int): copies the entries as DictionaryEntry VALUES into
+//     the target array in the table's enumeration order; a null array ->
+//     ArgumentNullException, an index out of range -> ArgumentException.
+//   * IsFixedSize / IsReadOnly / IsSynchronized are False for a plain table;
+//     only a Synchronized WRAPPER flips IsSynchronized to True.
+//   * SyncRoot: a STABLE per-table object (not the table, not shared between
+//     two tables); a Synchronized wrapper reports the WRAPPED table's root.
+//   * Synchronized(table): a wrapper object that SHARES the table's bucket
+//     array + count (a live view -- a mutation through either is visible in
+//     both), with IsSynchronized == True and the same SyncRoot.
+//------------------------------------------------------------------------------
+Il2CppObject* icall_hashtable_clone(Il2CppObject* self);
+
+bool icall_hashtable_contains(Il2CppObject* self, Il2CppObject* key);
+
+void icall_hashtable_copy_to(Il2CppObject* self, Il2CppObject* array, int32_t arrayIndex);
+
+bool icall_hashtable_get_is_fixed_size(Il2CppObject* self);
+
+bool icall_hashtable_get_is_read_only(Il2CppObject* self);
+
+bool icall_hashtable_get_is_synchronized(Il2CppObject* self);
+
+Il2CppObject* icall_hashtable_get_sync_root(Il2CppObject* self);
+
+Il2CppObject* icall_hashtable_synchronized(Il2CppObject* self);
+
+//------------------------------------------------------------------------------
+// 轮 131: Hashtable.GetEnumerator() -- the IDictionaryEnumerator surface.
+//
+// MEASURED net48 contract (probe ht131 / ht131b-ht131j on .NET Framework 4.8):
+//   * GetEnumerator() returns a HashtableEnumerator (a FRESH object per call;
+//     ReferenceEquals(e, e2) is False) implementing IDictionaryEnumerator and
+//     IEnumerator.
+//   * The walk order is the table's enumeration order -- bucket-index ascending,
+//     then chain head -> tail -- IDENTICAL to the Keys/Values snapshots (net48
+//     measured: ord1 == ord2 across two enumerators; k=b,a for {a,b}).
+//   * MoveNext() advances the cursor; the FIRST MoveNext lands on index 0.
+//     After exhaustion it returns false and STAYS false (a later MoveNext is
+//     false again).
+//   * get_Key()/get_Value() return the current entry's key/value.
+//   * get_Current() returns the current entry BOXED as a DictionaryEntry
+//     (System.Collections.DictionaryEntry); the box's GetType().Name is
+//     "DictionaryEntry".
+//   * get_Entry() returns a DictionaryEntry VALUE (a struct copy -- mutating it
+//     does NOT affect the table: de.Value = 99 leaves h["a"] == 1).
+//   * Reset() rewinds to before the first element; get_Current()/get_Entry()
+//     right after Reset throw InvalidOperationException, a later MoveNext
+//     returns the first entry again.
+//   * get_Current()/get_Entry() BEFORE the first MoveNext (and after
+//     exhaustion) throw InvalidOperationException.
+//   * GetEnumerator() on a null table throws NullReferenceException.
+//   * The enumerator is a LIVE view (it holds the table, not a snapshot):
+//     the runtime keeps the source-table pointer.
+//
+// The enumerator object is a managed object (klass + GC bitmap) allocated
+// through il2cpp_object_new. Layout: header + the source table pointer (a GC
+// ref, bitmap bit 1) + the next-index cursor (NOT a reference).
+//------------------------------------------------------------------------------
+Il2CppObject* icall_hashtable_get_enumerator(Il2CppObject* self);
+int32_t icall_hashtable_enumerator_move_next(Il2CppObject* self);
+Il2CppObject* icall_hashtable_enumerator_get_key(Il2CppObject* self);
+Il2CppObject* icall_hashtable_enumerator_get_value(Il2CppObject* self);
+Il2CppObject* icall_hashtable_enumerator_get_current(Il2CppObject* self);
+void icall_hashtable_enumerator_reset(Il2CppObject* self);
+
+// 轮 131: identity predicate for the shared ienum dispatch (arraysort.cpp).
+// The enumerator class descriptor lives in hashtable.cpp's private scope, and
+// the object carries NO typeinfo/vtable/interfaces, so the generic
+// il2cpp_ienum_* walkers cannot find a slot -- exactly the Stack/Queue/
+// XmlNodeList shape those walkers route by klass pointer.
+bool icall_hashtable_enumerator_is_enumerator(Il2CppObject* self);
+
+//------------------------------------------------------------------------------
+// 轮 131: Hashtable.GetObjectData(SerializationInfo, StreamingContext) --
+// a NO-OP with a documented deviation, plus OnDeserialization(object).
+//
+// MEASURED net48 (ht131b): GetObjectData writes 7 serialization entries and
+// returns normally; this runtime has no serialization stack (the same gap as
+// Exception.GetObjectData, 轮 130), so the entries are DROPPED. Both methods
+// only retain the null-receiver contract (NullReferenceException).
+//------------------------------------------------------------------------------
+void icall_hashtable_get_object_data(Il2CppObject* self, Il2CppObject* info,
+                                     System_Runtime_Serialization_StreamingContext context);
+void icall_hashtable_on_deserialization(Il2CppObject* self, Il2CppObject* sender);
 
 } // namespace runtime
 

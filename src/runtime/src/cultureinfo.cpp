@@ -650,4 +650,68 @@ void il2cpp_culture_number_info(Il2CppObject* provider, Il2CppCultureNumberInfo*
     out->asciiInfinityWords = (row->name == nullptr);
 }
 
+//------------------------------------------------------------------------------
+// thread135: Thread.CurrentCulture / CurrentUICulture. net48 keeps the two
+// names PER THREAD: a thread starts with the OS user locale, a set only affects
+// that thread, and CultureInfo.CurrentCulture observes it. The runtime stores
+// the override as a thread_local managed string (null = never set -> answer the
+// OS locale).
+//
+// A CultureInfo IS its culture-name string in this runtime (MethodMap.CultureInfo:
+// get_CurrentCulture returns the NAME string, get_Name is the identity fold), so
+// the setters store the argument reference and the getters hand it back.
+namespace {
+
+thread_local Il2CppString* g_thread_current_culture = nullptr;
+thread_local Il2CppString* g_thread_current_ui_culture = nullptr;
+
+Il2CppString* ReadCultureArgument(Il2CppObject* value)
+{
+    if (value == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("value");
+    }
+    return reinterpret_cast<Il2CppString*>(value);
+}
+
+} // namespace
+
+Il2CppString* icall_thread_get_current_culture(Il2CppObject* self)
+{
+    (void)self;
+    if (g_thread_current_culture != nullptr)
+    {
+        return g_thread_current_culture;
+    }
+    return il2cpp_culture_get_current();
+}
+
+Il2CppString* icall_thread_get_current_ui_culture(Il2CppObject* self)
+{
+    (void)self;
+    if (g_thread_current_ui_culture != nullptr)
+    {
+        return g_thread_current_ui_culture;
+    }
+    return il2cpp_culture_get_current();
+}
+
+void icall_thread_set_current_culture(Il2CppObject* self, Il2CppObject* value)
+{
+    (void)self;
+    g_thread_current_culture = ReadCultureArgument(value);
+}
+
+void icall_thread_set_current_ui_culture(Il2CppObject* self, Il2CppObject* value)
+{
+    (void)self;
+    g_thread_current_ui_culture = ReadCultureArgument(value);
+}
+
+// The culture-READING paths (number / date formatting) must observe a set.
+Il2CppString* il2cpp_culture_current_name()
+{
+    return icall_thread_get_current_culture(nullptr);
+}
+
 }} // namespace il2cpp::runtime

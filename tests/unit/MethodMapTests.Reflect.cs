@@ -239,18 +239,19 @@ public class MethodMapTestsReflect
     }
 
     //--------------------------------------------------------------------------
-    // Dispatch miss -- an unwired Activator member falls back to the
-    // generated-name path, proving the domain returns null instead of
-    // misrouting.
+    // Dispatch miss -- an unwired Activator member must be LOUD (Activator
+    // GetObject needs ObjectHandle/remoting, which this AOT runtime has no
+    // model for), never a generated-name phantom.
     //--------------------------------------------------------------------------
     [Fact]
-    public void Resolve_Activator_UnmappedMember_FallsBackToGeneratedName()
+    public void Resolve_Activator_UnmappedMember_IsLoudWhitelist()
     {
-        var resolved = ResolveMember(Synthesize("System", "Activator", "GetObject",
-            new byte[] { 0x00, 0x00, 0x12, 0x05 }), "GetObject"); // ()
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("System", "Activator", "GetObject",
+                new byte[] { 0x00, 0x00, 0x12, 0x05 }), "GetObject")); // ()
 
-        Assert.StartsWith("System_Activator_GetObject_", resolved.CppName);
-        Assert.Equal(0, resolved.ParamCount);
+        Assert.Contains("System.Activator::GetObject", ex.Message);
+        Assert.Contains("whitelist", ex.Message);
     }
 
     //--------------------------------------------------------------------------

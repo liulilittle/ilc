@@ -384,12 +384,16 @@ public static partial class MethodRefResolver
                 if (name == "get_FieldHandle" && ps.Length == 0)
                     return I("il2cpp::il2cpp_fieldinfo_get_field_handle", 0, true, false, true,
                         new[] { "" }, "ptr");
-                return null;
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no Reflection member surface): {owner}.{name} -- " +
+                    "the AOT synchronous-completion model has no System.Reflection member icalls " +
+                    "[Reference Source mscorlib/system/reflection/memberinfo.cs]");
         }
     }
 
     private static ResolvedMethod? TryMapReflect(string owner, string name, byte[] ps, int count, byte[]? genArgs,
-        string? receiverType, bool receiverIsAddress, string? arg0Type, string? arg1Type)
+        string? receiverType, bool receiverIsAddress, string? arg0Type, string? arg1Type,
+        string[]? genArgNames = null)
     {
         switch (name)
         {
@@ -403,9 +407,23 @@ public static partial class MethodRefResolver
             // (CLASS) identifies this overload; the (string) arity (0x0E)
             // does not exist in net48 (GAP-REFL-3) and fails LOUD below.
             case "CreateInstance":
+                // Activator.CreateInstance(Type type) -- STATIC: the single
+                // argument is a Type VALUE (full-name string), mapped to
+                // il2cpp_activator_create_instance.
                 if (ps.Length == 1 && ps[0] == 0x12)
                     return I("il2cpp::il2cpp_activator_create_instance", 1, true, true, false,
                         new[] { "" });
+                // R-NEWT: Activator.CreateInstance<T>() -- MethodSpec form.
+                // genArgs == [0x1E] (MVAR for T); ps.Length == 0 (no IL params).
+                // The runtime icall takes a type-name string; substitute the
+                // MVAR's concrete clone suffix at the call site via cast "mvar"
+                // (CodeGenerator.EmitIcallCallArgs reads InstantiationSuffixHint
+                // -> SuffixToManagedTypeName). Without a clone context, the MVAR
+                // folds to M3 default "int" (System.Int32) -- the correct
+                // default fallback.
+                if (genArgs is { Length: 1 } && genArgs[0] == 0x1E && ps.Length == 0)
+                    return I("il2cpp::il2cpp_activator_create_instance", 0, true, true, false,
+                        new[] { "mvar" }, argOrder: new[] { -1 });
                 // p-refl2-gapmatrix (C02/C03): the two remaining reachable
                 // (Type, ...) overloads. (Type, params object[]) resolves the
                 // ctor by the ARG COUNT (the args array rides the "a" ref
@@ -494,6 +512,14 @@ public static partial class MethodRefResolver
                         argOrder: new[] { 0, 3, 4 });
                 throw new NotSupportedException($"Type.GetType with {ps.Length} parameter(s) not wired in RF-REFL -- the (string typeName) / (string, bool throwOnError) / (string, bool throwOnError, bool ignoreCase) / (string, Func<AssemblyName,Assembly>, Func<Assembly,string,bool,Type>[, bool throwOnError[, bool ignoreCase]]) overloads map to il2cpp_type_get_type(_ex)");
             default:
+                // Activator has no remoting/COM model (CreateComInstanceFrom,
+                // CreateInstanceFrom, GetObject); LOUD whitelist per the
+                // FileStream.GetAccessControl precedent.
+                if (owner == "System.Activator")
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no remoting/COM model): System.Activator::{name} -- " +
+                        "the runtime has no ObjectHandle/activation/remoting surface " +
+                        "[Reference Source mscorlib/system/runtime/remoting/activator.cs]");
                 return null;
         }
     }
@@ -536,8 +562,10 @@ public static partial class MethodRefResolver
                     return I("il2cpp::il2cpp_parameterinfo_is_out", 0, true, false, true,
                         new[] { "" });
                 throw new NotSupportedException($"{owner}::{name} with {count} parameter(s) not wired in REFL3");
-            default:
-                return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no ParameterInfo surface): {owner}.{name} -- " +
+                "the AOT synchronous-completion model has no ParameterInfo surface " +
+                "[Reference Source mscorlib/system/reflection/parameterinfo.cs]");
         }
     }
 }

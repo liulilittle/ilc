@@ -147,6 +147,39 @@ public static partial class MethodRefResolver
                     ? null
                     : I("il2cpp::il2cpp_queue_get_enumerator", 0, true, true, true, new[] { "" },
                         returnTypeName: enumToken);
+            // 轮 197: the remaining net48 public surface (runtime icalls
+            // il2cpp_queue_* in stackqueue.h/.cpp):
+            //   Clone()          -- a SHALLOW copy; returns the CONCRETE type
+            //                      (net48 Queue.Clone returns Queue), so the
+            //                      ReturnTypeName tracks it for a follow-up
+            //                      callvirt.
+            //   CopyTo(Array,int)-- enumeration order (front first, ring-aware).
+            //   Synchronized(q)  -- net48 identity (the IL passes the queue as
+            //                      arg0; the static shape rides ps[0]==0x12).
+            //   get_IsSynchronized / get_SyncRoot / TrimToSize.
+            case "Clone":
+                if (count == 0)
+                    return I("il2cpp::il2cpp_queue_clone", 0, true, true, true,
+                        returnTypeName: owner == "System.Collections.Generic.Queue`1"
+                            ? "System.Collections.Queue" : null);
+                return null;            case "CopyTo":
+                // 轮198: net48 Queue.CopyTo(Array, int) declares the first
+                // parameter as System.Array (a CLASS -- ps[0]==0x12, not the
+                // SZARRAY byte 0x1D). Signature authority:
+                // [BASH:IcallWiringProbe --diag] -> ps=[0x12,0x08].
+                if (count == 2 && ps[0] == 0x12 && ps[1] == 0x08)
+                    return I("il2cpp::il2cpp_queue_copy_to", 2, false, false, true,
+                        new[] { "", "", "i" });
+                return null;
+            case "Synchronized":
+                if (count == 1 && ps[0] == 0x12)
+                    return I("il2cpp::il2cpp_queue_synchronized", 1, true, true, false,
+                        new[] { "", "" }, returnTypeName: "System.Collections.Queue");
+                return null;
+            case "get_IsSynchronized": return I("il2cpp::il2cpp_queue_get_is_synchronized", 0, true, false, true);
+            case "get_SyncRoot": return I("il2cpp::il2cpp_queue_get_sync_root", 0, true, true, true,
+                returnTypeName: "System.Object");
+            case "TrimToSize": return I("il2cpp::il2cpp_queue_trim_to_size", 0, false, false, true);
             default: return null;
         }
     }

@@ -63,6 +63,10 @@ public static partial class MethodRefResolver
             // op_Explicit(decimal) -> primitive: the SOURCE is always decimal
             // (ps[0] == 0x11); the TARGET type is only visible in the
             // signature's RETURN byte, which the dispatcher now forwards.
+            // The narrow integral targets TRUNCATE toward zero then
+            // range-check (Decimal.ToByte/ToSByte/ToInt16/ToUInt16 and the
+            // char cast -- Decimal.cs:703/724/744/819/926), unlike the
+            // ROUNDING Convert path (icall_decimal_to_*_round).
             case "op_Explicit":
                 if (ps.Length == 1 && ps[0] == 0x11)
                 {
@@ -70,11 +74,30 @@ public static partial class MethodRefResolver
                     {
                         case 0x0D: return I("il2cpp::runtime::icall_decimal_to_double", 1, true, false, false, new[] { "dec" }, "d");
                         case 0x0C: return I("il2cpp::runtime::icall_decimal_to_float", 1, true, false, false, new[] { "dec" }, "d");
+                        case 0x03: return I("il2cpp::runtime::icall_decimal_to_uint16", 1, true, false, false, new[] { "dec" });
+                        case 0x04: return I("il2cpp::runtime::icall_decimal_to_sbyte", 1, true, false, false, new[] { "dec" });
+                        case 0x05: return I("il2cpp::runtime::icall_decimal_to_byte", 1, true, false, false, new[] { "dec" });
+                        case 0x06: return I("il2cpp::runtime::icall_decimal_to_int16", 1, true, false, false, new[] { "dec" });
+                        case 0x07: return I("il2cpp::runtime::icall_decimal_to_uint16", 1, true, false, false, new[] { "dec" });
                         case 0x08: return I("il2cpp::runtime::icall_decimal_to_int32", 1, true, false, false, new[] { "dec" });
                         case 0x0A: return I("il2cpp::runtime::icall_decimal_to_int64", 1, true, false, false, new[] { "dec" }, "l");
                         case 0x09: return I("il2cpp::runtime::icall_decimal_to_uint32", 1, true, false, false, new[] { "dec" });
                         case 0x0B: return I("il2cpp::runtime::icall_decimal_to_uint64", 1, true, false, false, new[] { "dec" }, "l");
                     }
+                    return null;
+                }
+                // decimalrem (轮 96): the REVERSE direction -- op_Explicit
+                // (double) -> decimal and (single) -> decimal. The SOURCE byte
+                // is the float (0x0D / 0x0C) and the target decimal is only
+                // visible in the RETURN byte (0x11). net48
+                // `explicit operator decimal(double value) => new decimal(value)`
+                // (Decimal.cs:917/919), so the ctor icalls serve it; the result
+                // slot is prepended by the AssignStmt "dec" special case.
+                if (ps.Length == 1 && (ps[0] == 0x0D || ps[0] == 0x0C) && ret == 0x11)
+                {
+                    return ps[0] == 0x0D
+                        ? I("il2cpp::runtime::icall_decimal_ctor_double", 1, true, false, false, new[] { "" }, "dec")
+                        : I("il2cpp::runtime::icall_decimal_ctor_float", 1, true, false, false, new[] { "" }, "dec");
                 }
                 return null;
             // static decimal op_Addition/op_Subtraction/op_Multiply/op_Division/
@@ -121,6 +144,11 @@ public static partial class MethodRefResolver
             // by the AssignStmt "dec" special case -- `1m + 2` emits
             // `icall_decimal_ctor_int(t, 2)`). float/double are VarDecFromR4/R8
             // deferred (v1) -- LOUD.
+            // probe-decnarrow: the NARROW integer sources (byte/sbyte/int16/
+            // ushort/char -- Decimal.cs:895/898/900/903/905) widen through the
+            // same ctor icalls: byte/ushort/char go through the uint32 ctor
+            // (their C# source is `new decimal((uint)value)`), sbyte/int16
+            // through the int32 ctor (their source is `new decimal(value)`).
             case "op_Implicit":
                 if (ps.Length == 1 && ps[0] == 0x08)
                     return I("il2cpp::runtime::icall_decimal_ctor_int32", 1, true, false, false, null, "dec");
@@ -130,6 +158,16 @@ public static partial class MethodRefResolver
                     return I("il2cpp::runtime::icall_decimal_ctor_uint32", 1, true, false, false, null, "dec");
                 if (ps.Length == 1 && ps[0] == 0x0B)
                     return I("il2cpp::runtime::icall_decimal_ctor_uint64", 1, true, false, false, null, "dec");
+                if (ps.Length == 1 && ps[0] == 0x07)
+                    return I("il2cpp::runtime::icall_decimal_ctor_uint32", 1, true, false, false, null, "dec");
+                if (ps.Length == 1 && ps[0] == 0x05)
+                    return I("il2cpp::runtime::icall_decimal_ctor_uint32", 1, true, false, false, null, "dec");
+                if (ps.Length == 1 && ps[0] == 0x03)
+                    return I("il2cpp::runtime::icall_decimal_ctor_uint32", 1, true, false, false, null, "dec");
+                if (ps.Length == 1 && ps[0] == 0x06)
+                    return I("il2cpp::runtime::icall_decimal_ctor_int32", 1, true, false, false, null, "dec");
+                if (ps.Length == 1 && ps[0] == 0x04)
+                    return I("il2cpp::runtime::icall_decimal_ctor_int32", 1, true, false, false, null, "dec");
                 if (ps.Length == 1 && ps[0] == 0x0C)
                     return I("il2cpp::runtime::icall_decimal_ctor_float", 1, true, false, false, new[] { "" }, "dec");
                 if (ps.Length == 1 && ps[0] == 0x0D)
@@ -209,6 +247,12 @@ public static partial class MethodRefResolver
             case "Equals":
                 if (ps.Length == 1 && ps[0] == 0x11)
                     return I("il2cpp::runtime::icall_decimal_equals", 1, true, false, true, new[] { "dec", "dec" });
+                // decimalrem (轮 96): the STATIC decimal.Equals(decimal,
+                // decimal) (net48 decimal.cs:1003) -- the same DecCalc.Equals
+                // core (scale-insensitive: Equals(1.0m, 1.00m) is true). Two
+                // decimal slots, no receiver.
+                if (ps.Length == 2 && ps[0] == 0x11 && ps[1] == 0x11)
+                    return I("il2cpp::runtime::icall_decimal_equals", 2, true, false, false, new[] { "dec", "dec" });
                 // net48 Equals(object) (decimal.cs:930): null -> false, a non-
                 // Decimal object -> false, a boxed Decimal -> 16-byte VALUE
                 // equality (icall_decimal_equals_object). The receiver is the
@@ -279,6 +323,70 @@ public static partial class MethodRefResolver
                     return I("il2cpp::runtime::icall_decimal_try_parse_styles", 4, true, false, false,
                         new[] { "s", "i", "", "" });
                 return null;
+            // decimalrem (轮 96): decimal op_Increment / op_Decrement /
+            // op_UnaryPlus. net48 `operator ++/--(decimal d)` is Add(d, 1) /
+            // Subtract(d, 1) and `operator +(decimal d)` is the identity
+            // (netcore Decimal.cs:959/963/966; oracle-verified: 1.5m ->
+            // 2.5/0.5, 0m -> 1/-1, +(-1.5m) -> -1.5, decimal.MaxValue ++ ->
+            // OverflowException). The result slot is prepended by the AssignStmt
+            // "dec" special case. op_UnaryPlus reuses the identity copy icall.
+            case "op_Increment":
+                if (ps.Length == 1 && ps[0] == 0x11)
+                    return I("il2cpp::runtime::icall_decimal_increment", 1, true, false, false, new[] { "dec" }, "dec");
+                return null;
+            case "op_Decrement":
+                if (ps.Length == 1 && ps[0] == 0x11)
+                    return I("il2cpp::runtime::icall_decimal_decrement", 1, true, false, false, new[] { "dec" }, "dec");
+                return null;
+            case "op_UnaryPlus":
+                if (ps.Length == 1 && ps[0] == 0x11)
+                    return I("il2cpp::runtime::icall_decimal_copy", 1, true, false, false, new[] { "dec" }, "dec");
+                return null;
+            // decimalrem (轮 96): the NAMED narrowing entry points ToByte/
+            // ToSByte/ToInt16/ToUInt16 -- the same truncate-then-range-check
+            // contract as the op_Explicit arms (probe-decnarrow pins both).
+            // The result rides the int32 slot ("i" cast -- the narrow carrier).
+            case "ToByte":
+                if (ps.Length == 1 && ps[0] == 0x11)
+                    return I("il2cpp::runtime::icall_decimal_to_byte_value", 1, true, false, false, new[] { "dec" }, "i");
+                return null;
+            case "ToSByte":
+                if (ps.Length == 1 && ps[0] == 0x11)
+                    return I("il2cpp::runtime::icall_decimal_to_sbyte_value", 1, true, false, false, new[] { "dec" }, "i");
+                return null;
+            case "ToInt16":
+                if (ps.Length == 1 && ps[0] == 0x11)
+                    return I("il2cpp::runtime::icall_decimal_to_int16_value", 1, true, false, false, new[] { "dec" }, "i");
+                return null;
+            case "ToUInt16":
+                if (ps.Length == 1 && ps[0] == 0x11)
+                    return I("il2cpp::runtime::icall_decimal_to_uint16_value", 1, true, false, false, new[] { "dec" }, "i");
+                return null;
+            // decimalrem (轮 96): GetTypeCode() -- TypeCode.Decimal == 15
+            // (net48 mscorlib typecode.cs; the value is constant).
+            case "GetTypeCode":
+                if (ps.Length == 0)
+                    return I("il2cpp::runtime::icall_decimal_get_type_code", 0, true, false, true, new[] { "" });
+                return null;
+            // decimalrem (轮 96): GetBits(decimal) -> int32[4] { lo, mid, hi,
+            // flags } (net48 decimal.cs:528-531).
+            case "GetBits":
+                if (ps.Length == 1 && ps[0] == 0x11)
+                    return I("il2cpp::runtime::icall_decimal_get_bits", 1, true, true, false, new[] { "dec" },
+                        returnTypeName: "System.Int32[]");
+                return null;
+            // decimalrem (轮 96): FromOACurrency(long) / ToOACurrency(decimal)
+            // (net48 decimal.cs:190/220). Currency is the decimal scaled by
+            // 10000; FromOACurrency writes the result slot (the "dec" kind),
+            // ToOACurrency returns int64.
+            case "FromOACurrency":
+                if (ps.Length == 1 && ps[0] == 0x0A)
+                    return I("il2cpp::runtime::icall_decimal_from_oa_currency", 1, true, false, false, new[] { "l" }, "dec");
+                return null;
+            case "ToOACurrency":
+                if (ps.Length == 1 && ps[0] == 0x11)
+                    return I("il2cpp::runtime::icall_decimal_to_oa_currency", 1, true, false, false, new[] { "dec" }, "l");
+                return null;
             // static decimal Round(decimal[, int32[, MidpointRounding]]):
             // mode/decimals are int32 slots; the decimal is an address. The
             // runtime icall signature is icall_decimal_round(result, d,
@@ -294,6 +402,11 @@ public static partial class MethodRefResolver
                 if (ps.Length == 2 && ps[0] == 0x11 && ps[1] == 0x08)
                     return I("il2cpp::runtime::icall_decimal_round", 2, true, false, false, new[] { "dec", "i" }, "dec",
                         appendLiterals: new[] { "0" });
+                if (ps.Length == 2 && ps[0] == 0x11 && ps[1] == 0x11)
+                    // decimalrem (轮 96): Round(decimal, MidpointRounding) --
+                    // the 2-arg shape has no digits slot (decimals defaults to
+                    // 0), served by icall_decimal_round_mode.
+                    return I("il2cpp::runtime::icall_decimal_round_mode", 2, true, false, false, new[] { "dec", "i" }, "dec");
                 if (ps.Length == 3 && ps[0] == 0x11 && ps[1] == 0x08 && ps[2] == 0x11)
                     return I("il2cpp::runtime::icall_decimal_round", 3, true, false, false, new[] { "dec", "i", "i" }, "dec");
                 return null;
@@ -368,6 +481,13 @@ public static partial class MethodRefResolver
                     return I("il2cpp::runtime::icall_decimal_ctor_uint64", 1, false, false, true, null, "dec");
                 if (ps.Length == 5)
                     return I("il2cpp::runtime::icall_decimal_ctor_5", 5, false, false, true, null, "dec");
+                // 轮 127: Decimal(int[] bits) -- the four-word ctor. The argument
+                // is an int32[] VALUE (a managed array object); the runtime reads
+                // the four words. net48 validates null/length/flags and copies
+                // the image, so the whole array rides one slot (no deref cast).
+                if (ps.Length == 1 && ps[0] == 0x1D)
+                    return I("il2cpp::runtime::icall_decimal_ctor_bits", 1, false, false, true,
+                        new[] { "r:il2cpp::Il2CppArray*" }, "dec");
                 if (ps.Length == 1 && ps[0] == 0x0C)
                     return I("il2cpp::runtime::icall_decimal_ctor_float", 1, false, false, true, new[] { "" }, "dec");
                 if (ps.Length == 1 && ps[0] == 0x0D)

@@ -14,6 +14,7 @@
 #include "il2cpp_delegate.h"
 #include "il2cpp_delegate_ext.h"
 #include "il2cpp_exception.h"
+#include "il2cpp_string.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -294,7 +295,6 @@ void icall_runtime_helpers_prepare_method(intptr_t methodHandle, void* instantia
 
 intptr_t icall_runtime_helpers_allocate_type_associated_memory(void* type, int32_t size)
 {
-    // Type-associated memory is freed when its AssemblyLoadContext unloads.
     // An AOT image never unloads, so process lifetime IS the contract -- a
     // plain allocation is exact, and the type identity plays no part in
     // keeping the block alive.
@@ -309,6 +309,25 @@ intptr_t icall_runtime_helpers_allocate_type_associated_memory(void* type, int32
         return 0;
     }
     return reinterpret_cast<intptr_t>(std::malloc(static_cast<size_t>(size)));
+}
+
+void icall_runtime_helpers_prepare_constrained_regions()
+{
+    // A CER preparer hint; an AOT image has no native preparer. No-op.
+}
+
+void icall_runtime_helpers_prepare_constrained_regions_noop()
+{
+    // Same contract as PrepareConstrainedRegions (the "no-op" spelling the
+    // runtime exposes for callers that must not even allocate a region).
+}
+
+int32_t icall_runtime_helpers_get_offset_to_string_data()
+{
+    // System.String's UTF-16 payload offset: the object header plus the
+    // int32 length field (net48 12 on x64 / 8 on x86). offsetof keeps the
+    // answer tied to THIS runtime's Il2CppString layout, not a baked number.
+    return static_cast<int32_t>(offsetof(Il2CppString, chars));
 }
 
 }} // namespace il2cpp::runtime

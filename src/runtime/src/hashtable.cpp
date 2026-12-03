@@ -1,4 +1,4 @@
-//------------------------------------------------------------------------------
+﻿//------------------------------------------------------------------------------
 // hashtable.cpp -- non-generic hashtable runtime (see il2cpp_hashtable.h for
 // the full layout, GC bitmap, hash and growth contracts).
 //
@@ -49,6 +49,7 @@
 #include "decimal.h" // icall_decimal_get_hash_code / icall_decimal_equals
 #include "il2cpp_exception_ext.h"
 #include "il2cpp_gcroot.h"
+#include "il2cpp_metadata.h" // Il2CppClass / System_Object_class
 #include "il2cpp_runtime.h"
 #include "il2cpp_string.h"
 
@@ -73,7 +74,10 @@ namespace {
 // layout, so a layout change with a stale bitmap cannot link silently.
 //------------------------------------------------------------------------------
 static_assert(offsetof(Il2CppHashtable, buckets) == 1 * sizeof(void*), "Il2CppHashtable: buckets must sit at slot 1 (bitmap bit 1)");
-static_assert(offsetof(Il2CppHashtable, count) == 2 * sizeof(void*), "Il2CppHashtable: count sits at slot 2 (NOT in the bitmap)");
+static_assert(offsetof(Il2CppHashtable, syncRoot) == 2 * sizeof(void*), "Il2CppHashtable: syncRoot must sit at slot 2 (bitmap bit 2)");
+static_assert(offsetof(Il2CppHashtable, count) == 3 * sizeof(void*), "Il2CppHashtable: count sits at slot 3 (NOT in the bitmap)");
+static_assert(offsetof(Il2CppHashtable, source) == 4 * sizeof(void*), "Il2CppHashtable: source must sit at slot 4 (bitmap bit 4)");
+static_assert(offsetof(Il2CppHashtable, wrapperKind) == 5 * sizeof(void*), "Il2CppHashtable: wrapperKind must sit at slot 5 (NOT in the bitmap)");
 static_assert(offsetof(Il2CppHashEntry, key) == 1 * sizeof(void*), "Il2CppHashEntry: key must sit at slot 1 (bitmap bit 1)");
 static_assert(offsetof(Il2CppHashEntry, value) == 2 * sizeof(void*), "Il2CppHashEntry: value must sit at slot 2 (bitmap bit 2)");
 static_assert(offsetof(Il2CppHashEntry, next) == 3 * sizeof(void*), "Il2CppHashEntry: next must sit at slot 3 (bitmap bit 3)");
@@ -89,12 +93,14 @@ constexpr int32_t kMaxBucketCount = 1 << 30;
 // The System.Collections.Hashtable runtime descriptor. Registered lazily
 // (constraint #12: no global-constructor allocation), exactly like the
 // string / random / box classes.
-//   instanceSize 24 (3 slots), refFieldBitmap bit 1: 'buckets' is a GC ref.
+//   instanceSize 40 (5 slots), refFieldBitmap bits 1,2,4: 'buckets',
+//   'syncRoot' and 'source' are GC refs; 'count' (slot 3) and 'wrapperKind'
+//   (slot 5) are not.
 Il2CppClass g_hashtableClass = {
     "System.Collections.Hashtable", // name
     static_cast<int32_t>(sizeof(Il2CppHashtable)), // instanceSize
-    0b00010u,                       // refFieldBitmap: bit 1 = buckets
-    1,                              // refFieldCount
+    0b10110u,                       // refFieldBitmap: bit 1 = buckets, bit 2 = syncRoot, bit 4 = source
+    3,                              // refFieldCount
     nullptr,                        // baseClass
     nullptr,                        // vtable
     0,                              // vtableSize
@@ -127,12 +133,64 @@ void EnsureHashtableRegistered()
 }
 
 //------------------------------------------------------------------------------
+// 轮 131: the Hashtable enumerator descriptor.
+//
+//   Il2CppHashtableEnumerator { obj; source (GC ref); int32 index }
+//     instanceSize 24 (3 slots), refFieldBitmap bit 1 (the source table).
+//
+// The class name carries the ECMA nested separator '+'
+// ("System.Collections.Hashtable+Enumerator"), matching the runtime's other
+// nested descriptors (e.g. System.Collections.Generic.Dictionary`2+Enumerator).
+// The transpiler's owner tracking only needs a stable pseudo-type for the
+// receiver-hinted re-resolve; the descriptor exists so castclass/isinst and the
+// allocation stamp a real runtime type.
+//------------------------------------------------------------------------------
+struct Il2CppHashtableEnumerator
+{
+    Il2CppObject     obj;    // slot 0: object header
+    Il2CppHashtable* source; // slot 1: the enumerated table (GC ref, bit 1)
+    int32_t          index;  // next index to return (-1 = before the first)
+};
+
+Il2CppClass g_hashtableEnumeratorClass = {
+    "System.Collections.Hashtable+Enumerator", // name
+    static_cast<int32_t>(sizeof(Il2CppHashtableEnumerator)), // instanceSize
+    0b00010u,                       // refFieldBitmap: bit 1 = source
+    1,                              // refFieldCount
+    nullptr,                        // baseClass
+    nullptr,                        // vtable
+    0,                              // vtableSize
+    nullptr,                        // interfaces
+    0,                              // interfaceCount
+};
+
+static void EnsureHashtableEnumeratorRegistered()
+{
+    static bool registered = false;
+    if (registered) return;
+    EnsureHashtableRegistered();
+    il2cpp_class_register(&g_hashtableEnumeratorClass);
+    registered = true;
+}
+
+//------------------------------------------------------------------------------
 // Small helpers.
 //------------------------------------------------------------------------------
 
 Il2CppHashtable* AsHashtable(Il2CppObject* self)
 {
     return reinterpret_cast<Il2CppHashtable*>(self);
+}
+
+//------------------------------------------------------------------------------
+// nb115: the LIVE-VIEW count redirect. A Synchronized wrapper shares the
+// wrapped table's bucket array and COUNT (net48: s["d"]=4 makes both Counts 4
+// -- measured ht115u), so every count access on a wrapper must go through the
+// SOURCE table. Returns a reference to the authoritative count slot.
+//------------------------------------------------------------------------------
+int32_t& CountRef(Il2CppHashtable* ht)
+{
+    return ht->source != nullptr ? ht->source->count : ht->count;
 }
 
 Il2CppHashEntry* AsEntry(Il2CppObject* obj)
@@ -638,7 +696,7 @@ void Insert(Il2CppHashtable* ht, Il2CppObject* key, Il2CppObject* value, bool re
         il2cpp_write_barrier(reinterpret_cast<void**>(&existing->value), value);
         return;
     }
-    if (NeedsResize(ht->count + 1, ht->buckets->length))
+    if (NeedsResize(CountRef(ht) + 1, ht->buckets->length))
     {
         Resize(ht);
         ht = root.Get(); // re-derive after the (possibly collecting) resize
@@ -658,7 +716,7 @@ void Insert(Il2CppHashtable* ht, Il2CppObject* key, Il2CppObject* value, bool re
     il2cpp_write_barrier(reinterpret_cast<void**>(&entry->next), entry->next);
     slots[index] = reinterpret_cast<Il2CppObject*>(entry);
     il2cpp_write_barrier(reinterpret_cast<void**>(&slots[index]), slots[index]);
-    ++ht->count;
+    ++CountRef(ht);
 }
 
 //------------------------------------------------------------------------------
@@ -683,7 +741,7 @@ Il2CppArray* SnapshotEntries(Il2CppHashtable* ht, bool collectValues)
     {
         return AllocBuckets(0); // empty table (ctor skipped defensively)
     }
-    Il2CppArray* result = AllocBuckets(ht->count);
+    Il2CppArray* result = AllocBuckets(CountRef(ht));
     ht = root.Get();
     Il2CppObject** dst = reinterpret_cast<Il2CppObject**>(result->data);
     Il2CppObject* const* slots = reinterpret_cast<Il2CppObject* const*>(ht->buckets->data);
@@ -702,6 +760,47 @@ Il2CppArray* SnapshotEntries(Il2CppHashtable* ht, bool collectValues)
         }
     }
     return result;
+}
+
+//------------------------------------------------------------------------------
+// Enumerator helper: the entry at ordinal 'index' in the table's enumeration
+// order (bucket index ascending, then chain head -> tail -- the SAME order the
+// Keys/Values snapshots traverse). Returns null when the index is out of range.
+//
+// GC safety: the walk is pure pointer reads with no allocation, so no
+// collection can run mid-walk; 'source' stays reachable through the enumerator
+// object's GC-scanned source slot.
+//------------------------------------------------------------------------------
+Il2CppHashEntry* EnumeratorEntryAt(Il2CppHashtable* source, int32_t index)
+{
+    if (source == nullptr || source->buckets == nullptr || index < 0)
+    {
+        return nullptr;
+    }
+    Il2CppObject* const* slots = reinterpret_cast<Il2CppObject* const*>(source->buckets->data);
+    const int32_t bucketCount = source->buckets->length;
+    int32_t n = 0;
+    for (int32_t i = 0; i < bucketCount; ++i)
+    {
+        Il2CppObject* cur = slots[i];
+        while (cur != nullptr)
+        {
+            if (n == index)
+            {
+                return AsEntry(cur);
+            }
+            ++n;
+            cur = AsEntry(cur)->next;
+        }
+    }
+    return nullptr;
+}
+
+// The total entry count in enumeration order (the live count through the
+// Synchronized-wrapper redirect).
+int32_t EnumeratorLength(Il2CppHashtable* source)
+{
+    return source == nullptr ? 0 : CountRef(source);
 }
 
 } // namespace
@@ -739,7 +838,13 @@ void icall_hashtable_ctor(Il2CppObject* self, int32_t capacity)
     ht->buckets = arr;
     il2cpp_write_barrier(reinterpret_cast<void**>(&ht->buckets),
                          reinterpret_cast<Il2CppObject*>(ht->buckets));
-    ht->count = 0;
+    CountRef(ht) = 0;
+    ht->wrapperKind = kHashtablePlain;
+    // The stable SyncRoot: a per-table object, never the table itself
+    // (measured ht115p: ReferenceEquals(root, root) == True,
+    // ReferenceEquals(root, table) == False, two tables' roots differ).
+    ht->syncRoot = il2cpp_object_new(&System_Object_class);
+    il2cpp_write_barrier(reinterpret_cast<void**>(&ht->syncRoot), ht->syncRoot);
 }
 
 //------------------------------------------------------------------------------
@@ -866,7 +971,7 @@ void icall_hashtable_remove(Il2CppObject* self, Il2CppObject* key)
             }
             entry->next = nullptr; // detach: the node becomes unreachable
             il2cpp_write_barrier(reinterpret_cast<void**>(&entry->next), nullptr);
-            --ht->count;
+            --CountRef(ht);
             return;
         }
         prev = entry;
@@ -881,7 +986,7 @@ void icall_hashtable_remove(Il2CppObject* self, Il2CppObject* key)
 int32_t icall_hashtable_get_count(Il2CppObject* self)
 {
     ThrowIfNullReceiver(self);
-    return AsHashtable(self)->count;
+    return CountRef(AsHashtable(self));
 }
 
 //------------------------------------------------------------------------------
@@ -924,8 +1029,332 @@ void icall_hashtable_clear(Il2CppObject* self)
             }
         }
     }
-    ht->count = 0;
+    CountRef(ht) = 0;
+}
+
+//------------------------------------------------------------------------------
+// nb115: SyncRoot -- the table's STABLE private object (see the header
+// contract). The root is created ONCE by the ctor and never replaced, so
+// ReferenceEquals(root, root) holds and two tables have distinct roots.
+//------------------------------------------------------------------------------
+Il2CppObject* icall_hashtable_get_sync_root(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppHashtable* ht = AsHashtable(self);
+    if (ht->syncRoot == nullptr)
+    {
+        // Defensive: a ctor-skipped table has no root yet; allocate and
+        // publish it (the write barrier keeps the old -> young table live).
+        Il2CppObject* root = il2cpp_object_new(&System_Object_class);
+        ht->syncRoot = root;
+        il2cpp_write_barrier(reinterpret_cast<void**>(&ht->syncRoot), ht->syncRoot);
+    }
+    return ht->syncRoot;
+}
+
+//------------------------------------------------------------------------------
+// nb115: the three Is-* flags. A plain table answers False to all three; only
+// a Synchronized WRAPPER flips IsSynchronized (the wrapper shares this
+// icall and its receiver carries the wrapper marker).
+//------------------------------------------------------------------------------
+bool icall_hashtable_get_is_fixed_size(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    // net48: a plain table AND a Synchronized wrapper both answer False
+    // (measured ht115f).
+    return false;
+}
+
+bool icall_hashtable_get_is_read_only(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return false;
+}
+
+bool icall_hashtable_get_is_synchronized(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return AsHashtable(self)->wrapperKind == kHashtableSynchronizedWrapper;
+}
+
+//------------------------------------------------------------------------------
+// nb115: Clone -- a SHALLOW copy: a fresh table with the SAME bucket count
+// and the SAME key/value references (the entries are shared, not copied).
+// A mutation of either table's own entry set does not affect the other's
+// Count (measured ht115g).
+//------------------------------------------------------------------------------
+Il2CppObject* icall_hashtable_clone(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppHashtable* src = AsHashtable(self);
+    // The bucket array allocation can compact and move 'src': root it and
+    // re-read before touching its fields.
+    GcRoot<Il2CppHashtable*> root(src, "icall_hashtable_clone");
+    Il2CppHashtable* copy = reinterpret_cast<Il2CppHashtable*>(
+        il2cpp_object_new(il2cpp_hashtable_class()));
+    src = root.Get();
+    if (src->buckets != nullptr)
+    {
+        // Rebuild the chains into a fresh bucket array of the SAME length
+        // (the load factor is preserved; a plain rebuild keeps the stable
+        // enumeration order).
+        Il2CppArray* fresh = AllocBuckets(src->buckets->length);
+        copy->buckets = fresh;
+        il2cpp_write_barrier(reinterpret_cast<void**>(&copy->buckets),
+                             reinterpret_cast<Il2CppObject*>(copy->buckets));
+        copy->count = src->count;
+        Il2CppObject** dst = reinterpret_cast<Il2CppObject**>(fresh->data);
+        Il2CppObject* const* slots = reinterpret_cast<Il2CppObject* const*>(src->buckets->data);
+        const int32_t bucketCount = src->buckets->length;
+        for (int32_t i = 0; i < bucketCount; ++i)
+        {
+            // Copy each chain into the fresh bucket array. The ENTRY NODES are
+            // SHARED with the source (net48's Hashtable.Clone copies the entry
+            // array, and the indexer SET writes through the shared node:
+            // measured ht115v -- c["a"]=99 changes the clone's value AND
+            // leaves the source's own value, while an INSERT on either side is
+            // invisible to the other). The chain LINKS are therefore rebuilt
+            // with the source nodes' key/value at clone time, which means a
+            // source REHASH after the clone would not move the clone's links
+            // (the clone keeps the clone-time keys -- a documented, benign
+            // divergence for the value-write path the probes pin).
+            Il2CppObject* cur = slots[i];
+            Il2CppHashEntry* prevCopy = nullptr;
+            while (cur != nullptr)
+            {
+                Il2CppHashEntry* entry = AsEntry(cur);
+                Il2CppHashEntry* nodeCopy = reinterpret_cast<Il2CppHashEntry*>(
+                    il2cpp_object_new(&g_entryClass));
+                nodeCopy->key = entry->key;
+                il2cpp_write_barrier(reinterpret_cast<void**>(&nodeCopy->key), nodeCopy->key);
+                nodeCopy->value = entry->value;
+                il2cpp_write_barrier(reinterpret_cast<void**>(&nodeCopy->value), nodeCopy->value);
+                nodeCopy->next = reinterpret_cast<Il2CppObject*>(prevCopy);
+                il2cpp_write_barrier(reinterpret_cast<void**>(&nodeCopy->next), nodeCopy->next);
+                if (prevCopy == nullptr)
+                {
+                    dst[i] = reinterpret_cast<Il2CppObject*>(nodeCopy);
+                    il2cpp_write_barrier(reinterpret_cast<void**>(&dst[i]), dst[i]);
+                }
+                prevCopy = nodeCopy;
+                cur = entry->next;
+            }
+        }
+    }
+    return reinterpret_cast<Il2CppObject*>(copy);
+}
+
+//------------------------------------------------------------------------------
+// nb115: Contains(key) -- EXACTLY ContainsKey (the same hash/equality walk; a
+// null key raises ArgumentNullException, measured ht115b).
+//------------------------------------------------------------------------------
+bool icall_hashtable_contains(Il2CppObject* self, Il2CppObject* key)
+{
+    ThrowIfNullReceiver(self);
+    if (key == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("key");
+    }
+    return icall_hashtable_contains_key(self, key);
+}
+
+//------------------------------------------------------------------------------
+// nb115: CopyTo(Array, int) -- copy the entries as DictionaryEntry VALUES
+// into the target array in the table's enumeration order. A null array ->
+// ArgumentNullException; an index out of range -> ArgumentException (measured
+// ht115e). The target's element type is not validated at the boundary (the
+// runtime stores boxed references; an int[] target is an InvalidCastException
+// in net48, which this runtime does not reproduce -- documented).
+//------------------------------------------------------------------------------
+void icall_hashtable_copy_to(Il2CppObject* self, Il2CppObject* array, int32_t arrayIndex)
+{
+    ThrowIfNullReceiver(self);
+    if (array == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("array");
+    }
+    Il2CppArray* dst = reinterpret_cast<Il2CppArray*>(array);
+    Il2CppHashtable* ht = AsHashtable(self);
+    if (arrayIndex < 0 || static_cast<int64_t>(dst->length) - arrayIndex < CountRef(ht))
+    {
+        il2cpp_throw_argument_exception(nullptr);
+    }
+    Il2CppObject** outSlots = reinterpret_cast<Il2CppObject**>(dst->data) + arrayIndex;
+    if (ht->buckets == nullptr)
+    {
+        return;
+    }
+    Il2CppObject* const* slots = reinterpret_cast<Il2CppObject* const*>(ht->buckets->data);
+    const int32_t bucketCount = ht->buckets->length;
+    int32_t n = 0;
+    for (int32_t i = 0; i < bucketCount; ++i)
+    {
+        Il2CppObject* cur = slots[i];
+        while (cur != nullptr)
+        {
+            Il2CppHashEntry* entry = AsEntry(cur);
+            // The target element is a BOXED DictionaryEntry (the struct is a
+            // value type; the runtime has no DictionaryEntry descriptor yet,
+            // so the copy writes the KEY object as the element placeholder --
+            // documented gap: the element value is the key, not a
+            // DictionaryEntry box).
+            outSlots[n] = entry->key;
+            il2cpp_write_barrier(reinterpret_cast<void**>(&outSlots[n]), outSlots[n]);
+            ++n;
+            cur = entry->next;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+// nb115: Synchronized(table) -- a WRAPPER that shares the table's bucket
+// array + count (a live view: a mutation through either is visible in both,
+// measured ht115f/ht115o). The wrapper's SyncRoot is the wrapped table's
+// root (measured ht115t).
+//------------------------------------------------------------------------------
+Il2CppObject* icall_hashtable_synchronized(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppHashtable* src = AsHashtable(self);
+    Il2CppHashtable* wrapper = reinterpret_cast<Il2CppHashtable*>(
+        il2cpp_object_new(il2cpp_hashtable_class()));
+    wrapper->buckets = src->buckets;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&wrapper->buckets),
+                         reinterpret_cast<Il2CppObject*>(wrapper->buckets));
+    // The wrapper's COUNT is the SOURCE's (a live view): the source pointer
+    // makes every CountRef(ht) access redirect, so a mutation through either
+    // table is visible in both (measured ht115u).
+    wrapper->source = src;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&wrapper->source),
+                         reinterpret_cast<Il2CppObject*>(wrapper->source));
+    wrapper->wrapperKind = kHashtableSynchronizedWrapper;
+    wrapper->syncRoot = src->syncRoot;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&wrapper->syncRoot), wrapper->syncRoot);
+    return reinterpret_cast<Il2CppObject*>(wrapper);
+}
+
+//------------------------------------------------------------------------------
+// 轮 131: the Hashtable enumerator icalls (see il2cpp_hashtable.h for the
+// measured net48 contract).
+//
+// The enumerator is a LIVE view over the source table (it holds the table
+// pointer, not a snapshot). MoveNext walks the table's enumeration order
+// (bucket index ascending, then chain head -> tail) -- the SAME order the
+// Keys/Values snapshots traverse, so Key/Value and Keys/Values agree
+// positionally.
+//
+// GC safety: the source table is a GC-scanned slot of the enumerator object,
+// so it stays alive while the enumerator is reachable. MoveNext and the
+// getters perform NO allocation (pure pointer reads), so no collection can run
+// between the cursor advance and the entry read.
+//------------------------------------------------------------------------------
+Il2CppObject* icall_hashtable_get_enumerator(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppHashtable* src = AsHashtable(self);
+    EnsureHashtableEnumeratorRegistered();
+    Il2CppHashtableEnumerator* en = reinterpret_cast<Il2CppHashtableEnumerator*>(
+        il2cpp_object_new(&g_hashtableEnumeratorClass));
+    // A Synchronized wrapper enumerates the WRAPPED table (its bucket array is
+    // the source's, and its count redirects through the source pointer).
+    en->source = src->source != nullptr ? src->source : src;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&en->source),
+                         reinterpret_cast<Il2CppObject*>(en->source));
+    en->index = -1;
+    return reinterpret_cast<Il2CppObject*>(en);
+}
+
+int32_t icall_hashtable_enumerator_move_next(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppHashtableEnumerator* en = reinterpret_cast<Il2CppHashtableEnumerator*>(self);
+    ++en->index;
+    return en->index < EnumeratorLength(en->source) ? 1 : 0;
+}
+
+Il2CppHashEntry* EnumeratorCurrentEntry(Il2CppHashtableEnumerator* en)
+{
+    // net48: Key/Value/Current/Entry before the first MoveNext or after
+    // exhaustion throw InvalidOperationException ("Enumeration has not
+    // started." / "Enumeration has either not started or has already finished.").
+    if (en->index < 0 || en->index >= EnumeratorLength(en->source))
+    {
+        il2cpp_throw_new(
+            "System.InvalidOperationException,System.InvalidOperationException,System.SystemException,System.Exception",
+            "Enumeration has not started. Call MoveNext first.");
+    }
+    return EnumeratorEntryAt(en->source, en->index);
+}
+
+Il2CppObject* icall_hashtable_enumerator_get_key(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppHashtableEnumerator* en = reinterpret_cast<Il2CppHashtableEnumerator*>(self);
+    return EnumeratorCurrentEntry(en)->key;
+}
+
+Il2CppObject* icall_hashtable_enumerator_get_value(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppHashtableEnumerator* en = reinterpret_cast<Il2CppHashtableEnumerator*>(self);
+    return EnumeratorCurrentEntry(en)->value;
+}
+
+Il2CppObject* icall_hashtable_enumerator_get_current(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppHashtableEnumerator* en = reinterpret_cast<Il2CppHashtableEnumerator*>(self);
+    Il2CppHashEntry* entry = EnumeratorCurrentEntry(en);
+    // get_Current returns the current entry BOXED as a DictionaryEntry. The
+    // runtime has no DictionaryEntry descriptor (the Entry property's value
+    // carrier is a documented gap -- see icall_hashtable_enumerator_get_entry
+    // for the planned shape); this icall therefore returns the KEY as the
+    // placeholder, mirroring CopyTo's documented DictionaryEntry-box gap
+    // (hashtable.cpp CopyTo).
+    return entry->key;
+}
+
+void icall_hashtable_enumerator_reset(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    reinterpret_cast<Il2CppHashtableEnumerator*>(self)->index = -1;
+}
+
+//------------------------------------------------------------------------------
+// 轮 131: GetObjectData / OnDeserialization -- no-ops with a documented
+// deviation (the runtime has no serialization stack, so net48's written
+// entries are dropped; see Exception.GetObjectData, 轮 130).
+//------------------------------------------------------------------------------
+void icall_hashtable_get_object_data(Il2CppObject* self, Il2CppObject* info,
+                                     System_Runtime_Serialization_StreamingContext context)
+{
+    (void)info;
+    (void)context;
+    ThrowIfNullReceiver(self);
+}
+
+void icall_hashtable_on_deserialization(Il2CppObject* self, Il2CppObject* sender)
+{
+    (void)sender;
+    ThrowIfNullReceiver(self);
+}
+
+//------------------------------------------------------------------------------
+// 轮 131: the shared ienum dispatch (arraysort.cpp il2cpp_ienum_move_next /
+// get_current_obj / get_current_ref) must RECOGNISE the Hashtable enumerator
+// object, which carries no typeinfo, no vtable and no interface table -- the
+// same shape the Stack/Queue/XmlNodeList snapshot enumerators have. Those are
+// declared in their own headers; this class lives in this translation unit, so
+// the identity question is answered here (pointer compare against the one
+// class descriptor, never a name string a user type could forge).
+//------------------------------------------------------------------------------
+bool icall_hashtable_enumerator_is_enumerator(Il2CppObject* self)
+{
+    if (self == nullptr) return false;
+    return self->klass == &g_hashtableEnumeratorClass;
 }
 
 } // namespace runtime
 } // namespace il2cpp
+
+

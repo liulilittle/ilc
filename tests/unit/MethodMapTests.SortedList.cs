@@ -294,17 +294,18 @@ public class MethodMapTestsSortedList
     }
 
     //--------------------------------------------------------------------------
-    // Negative: unwired members fall back to the generated-name path
+    // Negative: unwired members are LOUD rejections, never generated phantoms
     //--------------------------------------------------------------------------
     [Fact]
-    public void Resolve_SortedList_UnwiredMember_FallsBackToGeneratedName()
+    public void Resolve_SortedList_UnwiredMember_IsLoudWhitelist()
     {
         // SetAt (index-based value replace) is NOT in the wired surface -- it
-        // must fall to the generated-name path, not be mis-mapped.
-        var resolved = ResolveMember(Synthesize("SetAt", Blob(0x20, 0x02, 0x01, 0x08, 0x1C)), "SetAt");
+        // must NOT be mis-mapped, and it must not become a generated symbol.
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("SetAt", Blob(0x20, 0x02, 0x01, 0x08, 0x1C)), "SetAt"));
 
-        Assert.StartsWith("System_Collections_SortedList_SetAt_", resolved.CppName);
-        Assert.Matches("^[A-Za-z_][A-Za-z0-9_]*$", resolved.CppName);
+        Assert.Contains("System.Collections.SortedList.SetAt", ex.Message);
+        Assert.Contains("whitelist", ex.Message);
     }
 
     //--------------------------------------------------------------------------

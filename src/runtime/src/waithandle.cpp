@@ -130,6 +130,35 @@ void icall_waithandle_mutex_ctor(Il2CppObject* self)
     AsWaitHandle(self)->state = state;
 }
 
+// 轮 210: the named/bool Mutex forms. net48's CreateMutexCore acquires the
+// mutex immediately when initiallyOwned is true and reports createdNew (the OS
+// distinguishes a fresh name from an existing one). This runtime has no
+// named-handle registry, so the name is dropped and createdNew is always true
+// -- DECLARED deviations.
+void icall_waithandle_mutex_ctor_ex(Il2CppObject* self, bool initiallyOwned,
+                                    bool* createdNew)
+{
+    if (createdNew != nullptr)
+    {
+        *createdNew = true;
+    }
+    icall_waithandle_mutex_ctor(self);
+    if (!initiallyOwned)
+    {
+        return;
+    }
+    // net48 CreateMutexCore with initiallyOwned=true: the creating thread owns
+    // the mutex right away (a recursive hold counts as depth 1).
+    WaitHandleState* state = AsWaitHandle(self)->state;
+    if (state == nullptr)
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(state->mtx);
+    state->mutexOwner = plat_thread_current_id();
+    state->mutexRecursion = 1;
+}
+
 void icall_waithandle_event_ctor(Il2CppObject* self, bool initialState,
                                  int32_t mode)
 {

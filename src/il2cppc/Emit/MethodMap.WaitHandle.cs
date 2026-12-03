@@ -38,12 +38,119 @@ namespace Il2Cpp.Transpiler.Emit;
 //------------------------------------------------------------------------------
 public static partial class MethodRefResolver
 {
+    // 轮 210: the NAMED ctor family -- Mutex / EventWaitHandle constructors that
+    // carry a string name (and optionally an out createdNew flag and an ACL
+    // security object).
+    //
+    // net48 (reference/netcore .../System.Private.CoreLib):
+    //   Mutex(bool initiallyOwned)
+    //   Mutex(bool initiallyOwned, string name)
+    //   Mutex(bool initiallyOwned, string name, out bool createdNew)
+    //   Mutex(bool initiallyOwned, string name, out bool createdNew, MutexSecurity)
+    //   EventWaitHandle(bool initialState, EventResetMode mode, string name)
+    //   EventWaitHandle(bool, EventResetMode, string, out bool createdNew)
+    //   EventWaitHandle(bool, EventResetMode, string, out bool, EventWaitHandleSecurity)
+    //
+    // This runtime has NO named-handle registry: the name and the security
+    // object are dropped, and createdNew is answered as TRUE (the constructor
+    // always creates). initiallyOwned stays effective for the Mutex forms. All
+    // three are DECLARED deviations.
+    //
+    // 'paramTypes' is the decoded MethodSignatureCoder text. Returns kind
+    // (0 = Mutex, 1 = EventWaitHandle), whether the shape carries the out-flag,
+    // and whether it carries the trailing security object.
+    public static bool TryWaitHandleNamedCtorShape(string owner, string? paramTypes,
+        out int kind, out bool hasCreatedNew, out bool hasSecurity)
+    {
+        kind = -1; hasCreatedNew = false; hasSecurity = false;
+        var ps = string.IsNullOrEmpty(paramTypes) ? Array.Empty<string>() : paramTypes.Split(',');
+        const string Str = "r:System.String";
+        if (owner == "System.Threading.Mutex")
+        {
+            switch (ps.Length)
+            {
+                case 1 when ps[0] == "b":
+                    kind = 0;
+                    return true;
+                case 2 when ps[0] == "b" && ps[1] == Str:
+                    kind = 0;
+                    return true;
+                case 3 when ps[0] == "b" && ps[1] == Str && ps[2] == "b":
+                    kind = 0; hasCreatedNew = true;
+                    return true;
+                case 4 when ps[0] == "b" && ps[1] == Str && ps[2] == "b"
+                    && ps[3].StartsWith("r:", StringComparison.Ordinal):
+                    kind = 0; hasCreatedNew = true; hasSecurity = true;
+                    return true;
+                default: return false;
+            }
+        }
+        if (owner == "System.Threading.EventWaitHandle")
+        {
+            // (bool, EventResetMode, string[, out bool[, security]])
+            switch (ps.Length)
+            {
+                case 3 when ps[0] == "b" && ps[1] == "V:System.Threading.EventResetMode" && ps[2] == Str:
+                    kind = 1;
+                    return true;
+                case 4 when ps[0] == "b" && ps[1] == "V:System.Threading.EventResetMode"
+                    && ps[2] == Str && ps[3] == "b":
+                    kind = 1; hasCreatedNew = true;
+                    return true;
+                case 5 when ps[0] == "b" && ps[1] == "V:System.Threading.EventResetMode"
+                    && ps[2] == Str && ps[3] == "b" && ps[4].StartsWith("r:", StringComparison.Ordinal):
+                    kind = 1; hasCreatedNew = true; hasSecurity = true;
+                    return true;
+                default: return false;
+            }
+        }
+        return false;
+    }
+
+    // 轮 210 (raw-ps half of TryWaitHandleNamedCtorShape for the Mutex forms):
+    //   (bool)                        -> no createdNew slot
+    //   (bool, string)                -> no createdNew slot
+    //   (bool, string, bool)          -> out createdNew (address pass-through)
+    //   (bool, string, bool, security)-> out createdNew + trailing security
+    private static bool TryNamedMutexShape(byte[] ps, out bool hasCreatedNew)
+    {
+        hasCreatedNew = false;
+        switch (ps.Length)
+        {
+            case 1 when ps[0] == 0x02:
+                return true;
+            case 2 when ps[0] == 0x02 && ps[1] == 0x0E:
+                return true;
+            case 3 when ps[0] == 0x02 && ps[1] == 0x0E && ps[2] == 0x02:
+                hasCreatedNew = true;
+                return true;
+            case 4 when ps[0] == 0x02 && ps[1] == 0x0E && ps[2] == 0x02 && ps[3] == 0x12:
+                hasCreatedNew = true;
+                return true;
+            default: return false;
+        }
+    }
+
     private static ResolvedMethod? TryMapWaitHandle(string owner, string name, byte[] ps, int count, byte[]? genArgs,
         string? receiverType, bool receiverIsAddress, string? arg0Type, string? arg1Type)
     {
         switch (name)
         {
             case ".ctor":
+                // 轮 210: the named ctor family -- see TryWaitHandleNamedCtorShape.
+                if (owner == "System.Threading.Mutex" && TryNamedMutexShape(ps, out var created))
+                    return I("il2cpp::runtime::icall_waithandle_mutex_ctor_ex",
+                        created ? 3 : 2, false, false, true,
+                        created ? new[] { "", "b", "" } : new[] { "", "b" });
+                if (owner == "System.Threading.EventWaitHandle" && ps.Length >= 3
+                    && ps[0] == 0x02 && ps[1] == 0x11 && ps[2] == 0x0E)
+                {
+                    // (bool initialState, EventResetMode mode, string name[, out bool[, sec]])
+                    // The name/security/createdNew ride no slot; the existing
+                    // unnamed event entry carries the state.
+                    return I("il2cpp::runtime::icall_waithandle_event_ctor", 2, false, false, true,
+                        new[] { "", "b", "i" });
+                }
                 // Semaphore(int initialCount, int maximumCount).
                 if (owner == "System.Threading.Semaphore" && ps.Length == 2 && ps[0] == 0x08 && ps[1] == 0x08)
                     return I("il2cpp::runtime::icall_waithandle_semaphore_ctor", 2, false, false, true, new[] { "", "i", "i" });
@@ -76,6 +183,12 @@ public static partial class MethodRefResolver
                     return I("il2cpp::runtime::icall_waithandle_wait_one_timeout", 1, true, false, true);
                 if (ps.Length == 1 && ps[0] == 0x11)
                     return I("il2cpp::runtime::icall_waithandle_wait_one_timespan", 1, true, false, true, new[] { "", "ts_ticks" });
+                if (ps.Length == 2 && ps[0] == 0x08 && ps[1] == 0x02)
+                    return I("il2cpp::runtime::icall_waithandle_wait_one_timeout_exit", 2, true, false, true,
+                        new[] { "", "i", "" });
+                if (ps.Length == 2 && ps[0] == 0x11 && ps[1] == 0x02)
+                    return I("il2cpp::runtime::icall_waithandle_wait_one_timespan_exit", 2, true, false, true,
+                        new[] { "", "ts_ticks", "" });
                 return null;
             // int Release() / int Release(int releaseCount) -- Semaphore only.
             case "Release":
@@ -98,7 +211,10 @@ public static partial class MethodRefResolver
                 if (owner == "System.Threading.EventWaitHandle" && ps.Length == 0)
                     return I("il2cpp::runtime::icall_waithandle_event_reset", 0, true, false, true);
                 return null;
-            default: return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no WaitHandle surface): {owner}.{name} -- " +
+                "the AOT synchronous-completion model has no WaitHandle icalls " +
+                "[Reference Source mscorlib/system/threading/waithandle.cs]");
         }
     }
 }

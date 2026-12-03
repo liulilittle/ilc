@@ -197,6 +197,35 @@ void il2cpp_guid_ctor_bytes(uint8_t bytes[16], Il2CppArray* b)
 }
 
 //------------------------------------------------------------------------------
+// Guid(int32 a, int16 b, int16 c, byte[] d) -- the net48 4-argument ctor
+// (guid.cs:115). 'd' must hold exactly 8 bytes; the components are masked to
+// their field widths exactly like the 11-argument kernel above.
+//------------------------------------------------------------------------------
+void il2cpp_guid_ctor_components8(uint8_t bytes[16],
+                                  int32_t a, int32_t b, int32_t c,
+                                  Il2CppArray* d)
+{
+    if (d == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("d");
+    }
+    if (d->length != 8)
+    {
+        il2cpp_throw_argument_exception("GUID 的字节数组长度必须正好为 8 字节。");
+    }
+    bytes[0] = static_cast<uint8_t>(a & 0xFF);
+    bytes[1] = static_cast<uint8_t>((a >> 8) & 0xFF);
+    bytes[2] = static_cast<uint8_t>((a >> 16) & 0xFF);
+    bytes[3] = static_cast<uint8_t>((a >> 24) & 0xFF);
+    bytes[4] = static_cast<uint8_t>(b & 0xFF);
+    bytes[5] = static_cast<uint8_t>((b >> 8) & 0xFF);
+    bytes[6] = static_cast<uint8_t>(c & 0xFF);
+    bytes[7] = static_cast<uint8_t>((c >> 8) & 0xFF);
+    std::memcpy(bytes + 8, d->data, 8);
+}
+
+
+//------------------------------------------------------------------------------
 // Parse -- net48 Guid.TryParse/Parse input grammar (MEASURED on a real net48
 // CLR; the earlier "strict D/N only" reading was wrong about B and P):
 //   1. Trim leading/trailing char.IsWhiteSpace code units. net48 trims the
@@ -429,6 +458,328 @@ Il2CppString* il2cpp_guid_to_string_format(const uint8_t bytes[16], Il2CppString
     }
     buf[p] = '\0';
     return il2cpp_string_new_from_utf8(buf);
+}
+
+//------------------------------------------------------------------------------
+// ParseExact / TryParseExact core (net48 guid.cs:1207/1431).
+//
+// The format is a single character, case insensitive: 'D' / 'N' / 'B' / 'P'
+// / 'X'. For every format except 'X' the input is TRIMMED of char.IsWhiteSpace
+// edges and then must match the format's exact shape (the same grammar
+// il2cpp_guid_parse accepts, minus the free-form choice -- the format picks
+// which single form is legal). 'X' removes EVERY whitespace code unit from the
+// whole string first (net48 probe: "{ 0x00112233 , 0x4455 , ... }" succeeds;
+// the other formats reject any interior whitespace).
+//
+// Returns false on every failure (verify-then-mutate: the output buffer is
+// untouched). The strict wrapper maps a null input / null format to
+// ArgumentNullException and every other failure to FormatException.
+//------------------------------------------------------------------------------
+namespace {
+
+// Trim the char.IsWhiteSpace edges; returns the half-open range [b, e).
+void TrimWhitespaceEdges(const Il2CppString* s, int32_t& b, int32_t& e)
+{
+    b = 0;
+    e = s->length;
+    while (b < e && IsGuidWhitespace(s->chars[b]))
+    {
+        ++b;
+    }
+    while (e > b && IsGuidWhitespace(s->chars[e - 1]))
+    {
+        --e;
+    }
+}
+
+// Remove every char.IsWhiteSpace code unit into 'out'; returns the new length.
+int32_t RemoveAllWhitespace(const Il2CppString* s, char16_t* out, int32_t cap)
+{
+    int32_t n = 0;
+    for (int32_t i = 0; i < s->length && n < cap; ++i)
+    {
+        if (!IsGuidWhitespace(s->chars[i]))
+        {
+            out[n++] = s->chars[i];
+        }
+    }
+    return n;
+}
+
+// A hex run starting at p[i]; advances i past the run. 'maxDigits' is a
+// hard cap on the digit count (a run longer than the field's width is
+// rejected, net48 probe: Data4 0x100 and Data1 0x1FFFFFFFF fail). The value
+// is range-checked by the caller.
+int64_t ReadHexRun(const char16_t* p, int32_t& i, int32_t maxDigits)
+{
+    int64_t v = 0;
+    int32_t n = 0;
+    while (true)
+    {
+        const int32_t hv = HexValue(p[i]);
+        if (hv < 0)
+        {
+            break;
+        }
+        if (n >= maxDigits)
+        {
+            return -1; // too many digits for this field
+        }
+        v = (v << 4) | static_cast<int64_t>(hv);
+        ++n;
+        ++i;
+    }
+    if (n == 0)
+    {
+        return -1;
+    }
+    return v;
+}
+
+// The "0x"/"0X" prefix (case-insensitive, required on every X field).
+bool IsHexPrefix(const char16_t* p, int32_t i)
+{
+    return p[i] == u'0' && (p[i + 1] == u'x' || p[i + 1] == u'X');
+}
+
+// The X form: {0xH..,0xH..,0xH..,{0xH..,...}} with Data1 <= 0xFFFFFFFF,
+// Data2/Data3 truncated to their low 16 bits, Data4 bytes <= 0xFF.
+bool ParseXForm(const char16_t* p, int32_t n, uint8_t out[16])
+{
+    int32_t i = 0;
+    if (n < 2 || p[i] != u'{')
+    {
+        return false;
+    }
+    ++i;
+    int64_t fields[3];
+    for (int32_t f = 0; f < 3; ++f)
+    {
+        if (!IsHexPrefix(p, i))
+        {
+            return false;
+        }
+        i += 2;
+        // Data1 must fit 32 bits (net48 probe: 0xFFFFFFFF ok, 0x100000000
+        // FormatException); Data2/Data3 accept any run and keep their low
+        // 16 bits (net48 probe: 0x12345 -> 0x2345).
+        const int32_t cap = (f == 0) ? 32 : 64;
+        const int64_t v = ReadHexRun(p, i, cap);
+        if (v < 0 || (f == 0 && v > 0xFFFFFFFFLL))
+        {
+            return false;
+        }
+        fields[f] = v;
+        if (i >= n || p[i] != u',')
+        {
+            return false;
+        }
+        ++i;
+    }
+    if (i >= n || p[i] != u'{')
+    {
+        return false;
+    }
+    ++i;
+    for (int32_t g = 0; g < 8; ++g)
+    {
+        if (!IsHexPrefix(p, i))
+        {
+            return false;
+        }
+        i += 2;
+        // Data4 bytes are range-checked to 8 bits (net48 probe: 0xFF ok,
+        // 0x100 FormatException; a leading-zero run like 0x00FF is fine).
+        const int64_t v = ReadHexRun(p, i, 32);
+        if (v < 0 || v > 0xFFLL)
+        {
+            return false;
+        }
+        out[8 + g] = static_cast<uint8_t>(v & 0xFF);
+        if (i >= n || p[i] != (g == 7 ? u'}' : u','))
+        {
+            return false;
+        }
+        ++i;
+    }
+    if (i >= n || p[i] != u'}')
+    {
+        return false;
+    }
+    ++i;
+    if (i != n)
+    {
+        return false;
+    }
+    // Data2/Data3 keep only their low 16 bits (net48 probe: 0x12345 -> 0x2345).
+    const uint32_t d1 = static_cast<uint32_t>(fields[0]);
+    const uint32_t d2 = static_cast<uint32_t>(fields[1]) & 0xFFFFu;
+    const uint32_t d3 = static_cast<uint32_t>(fields[2]) & 0xFFFFu;
+    out[0] = static_cast<uint8_t>(d1 & 0xFF);
+    out[1] = static_cast<uint8_t>((d1 >> 8) & 0xFF);
+    out[2] = static_cast<uint8_t>((d1 >> 16) & 0xFF);
+    out[3] = static_cast<uint8_t>((d1 >> 24) & 0xFF);
+    out[4] = static_cast<uint8_t>(d2 & 0xFF);
+    out[5] = static_cast<uint8_t>((d2 >> 8) & 0xFF);
+    out[6] = static_cast<uint8_t>(d3 & 0xFF);
+    out[7] = static_cast<uint8_t>((d3 >> 8) & 0xFF);
+    return true;
+}
+
+// The D / N / B / P forms: the trimmed input must match the ONE shape the
+// format names (no free-form choice). Returns false on any mismatch.
+bool ParseFixedForm(const char16_t* p, int32_t n, char fmt, uint8_t out[16])
+{
+    const CharPair* pairs = nullptr;
+    const char16_t* q = p;
+    char16_t inner[40];
+    if (fmt == 'n')
+    {
+        if (n != 32)
+        {
+            return false;
+        }
+        for (int32_t i = 0; i < 32; ++i)
+        {
+            if (HexValue(p[i]) < 0)
+            {
+                return false;
+            }
+        }
+        pairs = kNFormatPairs;
+    }
+    else
+    {
+        if (fmt == 'd')
+        {
+            if (n != 36)
+            {
+                return false;
+            }
+            pairs = kPairs;
+        }
+        else
+        {
+            // B / P: "{" + D + "}" / "(" + D + ")"
+            if (n != 38)
+            {
+                return false;
+            }
+            const char16_t open = (fmt == 'b') ? u'{' : u'(';
+            const char16_t close = (fmt == 'b') ? u'}' : u')';
+            if (p[0] != open || p[n - 1] != close)
+            {
+                return false;
+            }
+            for (int32_t i = 0; i < 36; ++i)
+            {
+                inner[i] = p[i + 1];
+            }
+            q = inner;
+            pairs = kPairs;
+        }
+        for (int32_t i = 0; i < 36; ++i)
+        {
+            if (IsDashPosition(i))
+            {
+                if (q[i] != u'-')
+                {
+                    return false;
+                }
+            }
+            else if (HexValue(q[i]) < 0)
+            {
+                return false;
+            }
+        }
+    }
+    uint8_t tmp[16];
+    for (int32_t k = 0; k < 16; ++k)
+    {
+        const CharPair& pair = pairs[k];
+        const int32_t hi = HexValue(q[pair.c0]);
+        const int32_t lo = HexValue(q[pair.c1]);
+        if (hi < 0 || lo < 0)
+        {
+            return false;
+        }
+        tmp[pair.byteIdx] = static_cast<uint8_t>((hi << 4) | lo);
+    }
+    std::memcpy(out, tmp, 16);
+    return true;
+}
+
+} // namespace
+
+bool il2cpp_guid_try_parse_exact(Il2CppString* input, Il2CppString* format, uint8_t bytes[16])
+{
+    // net48 TryParseExact writes Guid.Empty on every failure (probe: a
+    // rejected input leaves the out slot as 00000000-0000-0000-0000-000000000000),
+    // unlike the other TryParse-shaped members whose verify-then-mutate leaves
+    // the slot untouched.
+    if (bytes != nullptr)
+    {
+        std::memset(bytes, 0, 16);
+    }
+    if (input == nullptr || format == nullptr)
+    {
+        return false;
+    }
+    if (format->length != 1)
+    {
+        return false;
+    }
+    char fmt = static_cast<char>(format->chars[0]);
+    switch (fmt)
+    {
+        case 'd': case 'D': case 'n': case 'N':
+        case 'b': case 'B': case 'p': case 'P':
+        {
+            int32_t b = 0;
+            int32_t e = 0;
+            TrimWhitespaceEdges(input, b, e);
+            const int32_t n = e - b;
+            const char16_t* p = input->chars + b;
+            char16_t inner[40];
+            if (n > 38)
+            {
+                return false;
+            }
+            for (int32_t i = 0; i < n; ++i)
+            {
+                inner[i] = p[i];
+            }
+            return ParseFixedForm(inner, n, (fmt >= 'A' && fmt <= 'Z') ? static_cast<char>(fmt + 32) : fmt, bytes);
+        }
+        case 'x': case 'X':
+        {
+            char16_t stripped[128];
+            const int32_t n = RemoveAllWhitespace(input, stripped, static_cast<int32_t>(sizeof(stripped) / sizeof(stripped[0])));
+            if (n < 0 || n > static_cast<int32_t>(sizeof(stripped) / sizeof(stripped[0])))
+            {
+                return false;
+            }
+            return ParseXForm(stripped, n, bytes);
+        }
+        default:
+            return false;
+    }
+}
+
+void il2cpp_guid_parse_exact_strict(Il2CppString* input, Il2CppString* format, uint8_t bytes[16])
+{
+    if (input == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("input");
+    }
+    if (format == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("format");
+    }
+    if (!il2cpp_guid_try_parse_exact(input, format, bytes))
+    {
+        il2cpp_throw_format_exception(nullptr);
+    }
 }
 
 //------------------------------------------------------------------------------

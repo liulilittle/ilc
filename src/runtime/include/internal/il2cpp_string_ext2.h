@@ -100,6 +100,17 @@ namespace runtime {
 // Ordinal static Compare (see header: null < non-null; unit diff; length diff).
 int32_t icall_string_compare_static(Il2CppObject* a, Il2CppObject* b);
 
+// nb113: the RAW-DIFFERENCE ordinal pair scan (net48 CompareOrdinalHelper):
+// the first differing unit pair decides and the result is the UNIT
+// DIFFERENCE (e.g. "a" vs "c" -> -2, "ab" vs "a" -> 98, "" vs "a" -> -97),
+// NOT the clamped -1/0/+1. A null operand is treated as the empty string
+// (net48 CompareOrdinal(null, x) semantics). The ignoreCase form folds ASCII
+// case before the scan (StringComparer.OrdinalIgnoreCase.GetHashCode's
+// collation is this same fold). Exported for the StringComparer icalls; the
+// null-first ordering is applied by the caller.
+int32_t il2cpp_string_compare_raw(const Il2CppString* a, const Il2CppString* b);
+int32_t il2cpp_string_compare_raw_ignore_case(const Il2CppString* a, const Il2CppString* b);
+
 // MODE-AWARE static Compare (string.Compare(a, b, StringComparison)):
 // Ordinal exact; IgnoreCase folds ASCII; culture forms degrade to the fold
 // (documented ASCII-domain deviation; MEASURED 2026-10: net48 culture modes
@@ -269,6 +280,15 @@ Il2CppObject* icall_string_copy(Il2CppObject* s);
 // Null arguments are treated as the empty string (defensive; the LINQ callers
 // apply net48's null-first key rule BEFORE calling this).
 int32_t il2cpp_string_compare_culture(Il2CppObject* a, Il2CppObject* b, int32_t ignoreCase);
+
+// The LOCALE-SELECTING sibling of il2cpp_string_compare_culture (the
+// StringComparer culture comparers need it): 'locale' selects the NLS locale
+// exactly as il2cpp_culture_hash does -- nullptr is LOCALE_NAME_USER_DEFAULT
+// (net48 CurrentCulture), "" is LOCALE_NAME_INVARIANT (net48
+// InvariantCulture), and any other string is that culture NAME. Same
+// CompareStringEx primitive, same null/0-failure contract as above.
+int32_t il2cpp_string_compare_culture_locale(Il2CppObject* a, Il2CppObject* b,
+                                             int32_t ignoreCase, const char* locale);
 
 // string indexer get_Chars: the UTF-16 unit at 'index' as int32.
 // Out-of-range -> IndexOutOfRangeException; null receiver -> NRE (defensive).

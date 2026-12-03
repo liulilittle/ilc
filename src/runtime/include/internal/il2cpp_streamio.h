@@ -480,6 +480,94 @@ int32_t icall_stream_get_write_timeout(Il2CppObject* self);
 int32_t icall_stream_set_write_timeout(Il2CppObject* self, int32_t value);
 
 //------------------------------------------------------------------------------
+// FileStream-only surface (the Stream base members -- Flush/Close/Position/
+// Length/CanRead/CanWrite/CanSeek/Seek/SetLength/ReadByte/Read/Write/WriteByte
+// -- are declared above in the shared Stream section).
+//------------------------------------------------------------------------------
+
+// FileStream.BeginRead(byte[], int, int, AsyncCallback, object): begins an
+// asynchronous read. The minimal async surface completes synchronously and
+// returns a COMPLETED Task (`ok=True` probe oracle). CancellationToken is
+// dropped (net48 probes never cancel). Returns a Task object (a completed
+// Task<IAsyncResult>-compatible carrier in the minimal model). Null receiver ->
+// NullReferenceException; an unopenable stream throws IOException (net48).
+Il2CppObject* icall_stream_filestream_begin_read(Il2CppObject* self,
+    Il2CppArray* buffer, int32_t offset, int32_t count,
+    Il2CppObject* callback, Il2CppObject* state);
+
+// FileStream.EndRead(IAsyncResult): ends an asynchronous read. In the minimal
+// model reads are synchronous completions; the Task result IS the bytes-read
+// count (an int32 boxed on the Task<T> carrier). A cancelled/faulted task
+// throws. Null asyncResult -> ArgumentNullException.
+int32_t icall_stream_filestream_end_read(Il2CppObject* self,
+                                         Il2CppObject* asyncResult);
+
+// FileStream.BeginWrite(byte[], int, int, AsyncCallback, object): begins an
+// asynchronous write; returns a completed Task (see begin_read).
+Il2CppObject* icall_stream_filestream_begin_write(Il2CppObject* self,
+    Il2CppArray* buffer, int32_t offset, int32_t count,
+    Il2CppObject* callback, Il2CppObject* state);
+
+// FileStream.EndWrite(IAsyncResult): ends an asynchronous write (void -- net48
+// EndWrite returns nothing on success). Throws on a faulted task.
+void icall_stream_filestream_end_write(Il2CppObject* self,
+                                       Il2CppObject* asyncResult);
+
+// FileStream.get_Handle(): the OS handle (the registry index as an IntPtr;
+// deprecated in net48 but still part of the public surface). Returns IntPtr.Zero
+// on a closed/null stream. Null receiver -> NullReferenceException.
+intptr_t icall_stream_filestream_get_handle(Il2CppObject* self);
+
+// FileStream.get_IsAsync(): true when FileOptions.Asynchronous was passed at
+// construction (the runtime mirrors it from the StreamState flag).
+int32_t icall_stream_filestream_get_is_async(Il2CppObject* self);
+
+// FileStream.get_Name(): the path passed at construction (net48 returns the
+// path verbatim). Null on a never-ctor'd stream. Null receiver ->
+// NullReferenceException.
+Il2CppObject* icall_stream_filestream_get_name(Il2CppObject* self);
+
+// FileStream.Lock(long position, long length): net48's advisory file lock. In
+// the minimal model it's a state no-op (returns void); the probe only asserts
+// no exception. Throws ObjectDisposedException on a closed stream.
+void icall_stream_filestream_lock(Il2CppObject* self, int64_t position,
+                                  int64_t length);
+
+// FileStream.Unlock(long position, long length): the unlock counterpart (state
+// no-op in the minimal model). Throws ObjectDisposedException on a closed
+// stream.
+void icall_stream_filestream_unlock(Il2CppObject* self, int64_t position,
+                                    int64_t length);
+
+// FileStream.FlushAsync(CancellationToken): returns a completed Task (net48's
+// body flushes synchronously under the minimal model). CancellationToken is
+// dropped. Null receiver -> NullReferenceException.
+Il2CppObject* icall_stream_filestream_flush_async(Il2CppObject* self);
+
+// FileStream.ReadAsync(byte[], int, int, CancellationToken): returns a
+// completed Task<int> carrying the bytes read. CancellationToken dropped.
+Il2CppObject* icall_stream_filestream_read_async(Il2CppObject* self,
+    Il2CppArray* buffer, int32_t offset, int32_t count,
+    Il2CppObject* cancellationToken);
+
+// FileStream.WriteAsync(byte[], int, int, CancellationToken): returns a
+// completed Task (net48's body writes synchronously). CancellationToken dropped.
+Il2CppObject* icall_stream_filestream_write_async(Il2CppObject* self,
+    Il2CppArray* buffer, int32_t offset, int32_t count,
+    Il2CppObject* cancellationToken);
+
+// FileStream.CopyToAsync(Stream): returns a completed Task; net48's body
+// delegates to CopyTo. Dropped bufferSize default is the net48 4096.
+Il2CppObject* icall_stream_filestream_copy_to_async(Il2CppObject* self,
+    Il2CppObject* destination);
+
+// FileStream.get_SafeFileHandle(): a SafeFileHandle object wrapping the handle
+// registry index (ref-counted side table). A closed/null stream returns a
+// SafeHandle whose DangerousIsClosed is true. Null receiver ->
+// NullReferenceException.
+Il2CppObject* icall_stream_filestream_get_safe_file_handle(Il2CppObject* self);
+
+//------------------------------------------------------------------------------
 // System.IO.BinaryReader / BinaryWriter OBJECT surface (binrw-b23).
 //
 // The managed BinaryReader/BinaryWriter are STREAM WRAPPERS (net48 ownership:
@@ -585,5 +673,51 @@ uint64_t     icall_binary_read_uint64(Il2CppObject* self);
 // Utf8ToCs consumption; EOF -> 0). Char rides an int32 carrier.
 void         icall_binary_read_decimal(Il2CppObject* self, Il2CppDecimal* out);
 int32_t      icall_binary_read_char(Il2CppObject* self);
+
+// BinaryReader.Read / PeekChar / ReadBytes / ReadChars (轮203).
+//   int Read() -- one decoded UTF-8 character as an int; EOF -> -1.
+//   int PeekChar() -- read one char then restore the position; a non-seekable
+//     stream -> -1 (net48).
+//   int Read(byte[] buffer, int index, int count) -- up to count bytes into the
+//     window; returns the number read (short at EOF). net48 validation:
+//     null buffer -> ArgumentNullException, negative index/count ->
+//     ArgumentOutOfRangeException, window beyond the array -> ArgumentException.
+//   byte[] ReadBytes(int count) -- a NEW trimmed byte[] with the bytes read;
+//     count < 0 -> ArgumentOutOfRangeException, count == 0 -> empty.
+//   int Read(char[] buffer, int index, int count) -- decode into the window
+//     until full or EOF; returns the number of chars written.
+//   char[] ReadChars(int count) -- a NEW trimmed char[] with the decoded chars;
+//     count < 0 -> ArgumentOutOfRangeException, count == 0 -> empty.
+int32_t      icall_binary_read(Il2CppObject* self);
+int32_t      icall_binary_peek_char(Il2CppObject* self);
+int32_t      icall_binary_read_bytes_window(Il2CppObject* self, Il2CppArray* buffer,
+                                            int32_t index, int32_t count);
+Il2CppObject* icall_binary_read_bytes(Il2CppObject* self, int32_t count);
+int32_t      icall_binary_read_chars_window(Il2CppObject* self, Il2CppArray* buffer,
+                                             int32_t index, int32_t count);
+Il2CppObject* icall_binary_read_chars(Il2CppObject* self, int32_t count);
+
+// File factory surface (轮 106): System.IO.File's static members whose net48
+// bodies are pure forwards to a FileStream / StreamReader / StreamWriter ctor
+// (file.cs:29-132,643-646). Each factory ALLOCATES the object itself -- the
+// transpiler's static call has no newobj of its own -- and then runs the same
+// ctor path a transpiled `new` would, so the throw-chain contract
+// (ArgumentNullException / ArgumentException / FileNotFoundException) is
+// inherited rather than duplicated.
+//   CreateText / AppendText / OpenText / OpenRead / OpenWrite / Create /
+//   Open(mode) / Open(mode, access) / Create(path, bufferSize)
+// The dropped arguments (FileShare / FileOptions / FileSecurity) do not change
+// the bytes or the open mode on this runtime (same simplification as the
+// FileStream ctor family).
+Il2CppObject* icall_file_create_text(Il2CppObject* path);
+Il2CppObject* icall_file_append_text(Il2CppObject* path);
+Il2CppObject* icall_file_open_text(Il2CppObject* path);
+Il2CppObject* icall_file_open_read(Il2CppObject* path);
+Il2CppObject* icall_file_open_write(Il2CppObject* path);
+Il2CppObject* icall_file_create(Il2CppObject* path);
+Il2CppObject* icall_file_open(Il2CppObject* path, int32_t fileMode);
+Il2CppObject* icall_file_open_access(Il2CppObject* path, int32_t fileMode,
+                                     int32_t fileAccess);
+Il2CppObject* icall_file_create_buffered(Il2CppObject* path, int32_t bufferSize);
 
 }} // namespace il2cpp::runtime

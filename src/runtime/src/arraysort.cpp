@@ -39,6 +39,7 @@
 #include "il2cpp_boxing_ext.h"
 #include "il2cpp_boxing_ext2.h" // nb9 fix P0-4: icall_box_long (array-enumerator ref carrier)
 #include "genericcomparer_obj.h" // nb9 H-B3: Comparer<T>.Create family dispatch
+#include "xml_doc.h" // xmlenum: XmlNodeList snapshot-enumerator MoveNext/get_Current routing
 #include "il2cpp_delegate.h"
 #include "il2cpp_exception.h"
 #include "il2cpp_exception_ext.h"
@@ -50,10 +51,19 @@
 #include "linq_family.h" // b5-gaps section 81: the ILookup wrapper (ToLookup result) enumerator dispatch
 #include "il2cpp_nullable.h" // impl-linq2 (C): icall_unbox_date_time / icall_unbox_guid
 #include "string_compare.h" // a5reds: ordinal / ordinal-ignore-case helpers
+#include "il2cpp_string_ext2.h" // nb113: il2cpp_string_compare_culture_locale (culture comparers)
 #include "sortedlist.h" // P25d: array snapshot enumerator re-use
 #include "sortedlistint_obj.h" // P3-extra: SortedList<string,int> values view enumerator
 #include "typeinfo.h"
+#include "stackqueue.h" // C42 sqenum-b23: Stack/Queue snapshot enumerator dispatch
+                       // (il2cpp_stack_enumerator_move_next/_get_current/_reset,
+                       // il2cpp_queue_enumerator_* -- the ienum dispatch forwarders)
+#include "il2cpp_hashtable.h" // 轮 131: Hashtable enumerator identity predicate for the
+                              // ienum dispatch (the klass is registered in hashtable.cpp
+                              // with no typeinfo/vtable, same shape as Stack/Queue)
 #include "il2cpp_value_semantics.h" // nb9 P0: runtime::icall_object_equals (ref-family scans)
+                                   // nb113: runtime::icall_object_get_hash_code /
+                                   // icall_string_get_hash_code_mode (comparer hash)
 
 #include <cstdint>
 #include <cstdlib>
@@ -133,6 +143,87 @@ Il2CppClass System_StringComparer_OrdinalIgnoreCase_class = {
 
 Il2CppObject System_StringComparer_OrdinalIgnoreCase_singleton = {
     &System_StringComparer_OrdinalIgnoreCase_class,
+};
+
+//------------------------------------------------------------------------------
+// nb113: the CULTURE StringComparer singletons. net48's
+// StringComparer.CurrentCulture / CurrentCultureIgnoreCase /
+// InvariantCulture / InvariantCultureIgnoreCase are
+// System.CultureAwareComparer instances; this runtime models each as a
+// name-bearing singleton whose KLASS NAME selects the collation (the
+// compare/equals/hash icalls below dispatch on it). The culture NAME is not
+// stored on the object -- CurrentCulture resolves to the OS user default
+// locale and InvariantCulture to the invariant locale at the NLS call, so a
+// static descriptor is exact for both.
+//
+// net48 returns a FRESH CultureAwareComparer per CurrentCulture get (a
+// ReferenceEquals probe answers False); the runtime returns the same
+// singleton. That identity difference is a documented deviation (the
+// observable behaviour -- Compare/Equals/GetHashCode -- is identical); the
+// ordinal getters DO return the same reference in net48 and here.
+//------------------------------------------------------------------------------
+Il2CppClass System_StringComparer_CurrentCulture_class = {
+    "System.StringComparer.CurrentCulture",               // name
+    static_cast<int32_t>(sizeof(il2cpp::Il2CppObject)), // instanceSize: header only
+    0u,                                          // refFieldBitmap
+    0,                                           // refFieldCount
+    nullptr,                                     // baseClass (System.Object root)
+    nullptr,                                     // vtable
+    0,                                           // vtableSize
+    nullptr,                                     // interfaces
+    0,                                           // interfaceCount
+};
+
+Il2CppObject System_StringComparer_CurrentCulture_singleton = {
+    &System_StringComparer_CurrentCulture_class,
+};
+
+Il2CppClass System_StringComparer_CurrentCultureIgnoreCase_class = {
+    "System.StringComparer.CurrentCultureIgnoreCase",    // name
+    static_cast<int32_t>(sizeof(il2cpp::Il2CppObject)), // instanceSize: header only
+    0u,                                          // refFieldBitmap
+    0,                                           // refFieldCount
+    nullptr,                                     // baseClass (System.Object root)
+    nullptr,                                     // vtable
+    0,                                           // vtableSize
+    nullptr,                                     // interfaces
+    0,                                           // interfaceCount
+};
+
+Il2CppObject System_StringComparer_CurrentCultureIgnoreCase_singleton = {
+    &System_StringComparer_CurrentCultureIgnoreCase_class,
+};
+
+Il2CppClass System_StringComparer_InvariantCulture_class = {
+    "System.StringComparer.InvariantCulture",              // name
+    static_cast<int32_t>(sizeof(il2cpp::Il2CppObject)), // instanceSize: header only
+    0u,                                          // refFieldBitmap
+    0,                                           // refFieldCount
+    nullptr,                                     // baseClass (System.Object root)
+    nullptr,                                     // vtable
+    0,                                           // vtableSize
+    nullptr,                                     // interfaces
+    0,                                           // interfaceCount
+};
+
+Il2CppObject System_StringComparer_InvariantCulture_singleton = {
+    &System_StringComparer_InvariantCulture_class,
+};
+
+Il2CppClass System_StringComparer_InvariantCultureIgnoreCase_class = {
+    "System.StringComparer.InvariantCultureIgnoreCase",   // name
+    static_cast<int32_t>(sizeof(il2cpp::Il2CppObject)), // instanceSize: header only
+    0u,                                          // refFieldBitmap
+    0,                                           // refFieldCount
+    nullptr,                                     // baseClass (System.Object root)
+    nullptr,                                     // vtable
+    0,                                           // vtableSize
+    nullptr,                                     // interfaces
+    0,                                           // interfaceCount
+};
+
+Il2CppObject System_StringComparer_InvariantCultureIgnoreCase_singleton = {
+    &System_StringComparer_InvariantCultureIgnoreCase_class,
 };
 
 namespace {
@@ -2301,6 +2392,256 @@ Il2CppObject* il2cpp_string_comparer_ordinal_ignore_case(void)
 {
     il2cpp_class_register(&System_StringComparer_OrdinalIgnoreCase_class);
     return &System_StringComparer_OrdinalIgnoreCase_singleton;
+}
+
+//------------------------------------------------------------------------------
+// nb113: the culture StringComparer getters (see the singleton block above).
+// get_CurrentCulture / get_CurrentCultureIgnoreCase /
+// get_InvariantCulture / get_InvariantCultureIgnoreCase.
+//--------------------------------------------------------------------------
+Il2CppObject* il2cpp_string_comparer_current_culture(void)
+{
+    il2cpp_class_register(&System_StringComparer_CurrentCulture_class);
+    return &System_StringComparer_CurrentCulture_singleton;
+}
+
+Il2CppObject* il2cpp_string_comparer_current_culture_ignore_case(void)
+{
+    il2cpp_class_register(&System_StringComparer_CurrentCultureIgnoreCase_class);
+    return &System_StringComparer_CurrentCultureIgnoreCase_singleton;
+}
+
+Il2CppObject* il2cpp_string_comparer_invariant_culture(void)
+{
+    il2cpp_class_register(&System_StringComparer_InvariantCulture_class);
+    return &System_StringComparer_InvariantCulture_singleton;
+}
+
+Il2CppObject* il2cpp_string_comparer_invariant_culture_ignore_case(void)
+{
+    il2cpp_class_register(&System_StringComparer_InvariantCultureIgnoreCase_class);
+    return &System_StringComparer_InvariantCultureIgnoreCase_singleton;
+}
+
+//------------------------------------------------------------------------------
+// 轮 124: StringComparer.Create(CultureInfo, bool ignoreCase) -- see
+// arraysort.h. Selects the CurrentCulture vs CurrentCultureIgnoreCase
+// singleton on the flag.
+//------------------------------------------------------------------------------
+Il2CppObject* il2cpp_string_comparer_create(int32_t ignoreCase)
+{
+    if (ignoreCase != 0 && ignoreCase != 1)
+    {
+        il2cpp_throw_new(
+            "System.ArgumentException,"
+            "System.ArgumentException,System.SystemException,System.Exception",
+            "The ignoreCase value is invalid.");
+    }
+    return ignoreCase != 0
+        ? il2cpp_string_comparer_current_culture_ignore_case()
+        : il2cpp_string_comparer_current_culture();
+}
+
+//------------------------------------------------------------------------------
+// nb113: the StringComparer KIND classification shared by Compare / Equals /
+// GetHashCode. The receiver's KLASS NAME is the authority (the getters stamp
+// it); an unknown name is a LOUD NotSupportedException -- never a silent
+// ordinal fallback (a user subclass of StringComparer has its own overrides,
+// which this runtime does not model).
+//------------------------------------------------------------------------------
+enum class StringComparerKind
+{
+    Ordinal,
+    OrdinalIgnoreCase,
+    CurrentCulture,
+    CurrentCultureIgnoreCase,
+    InvariantCulture,
+    InvariantCultureIgnoreCase,
+};
+
+StringComparerKind ClassifyStringComparer(Il2CppObject* self)
+{
+    if (self == nullptr || self->klass == nullptr || self->klass->name == nullptr)
+    {
+        il2cpp_throw_not_supported_exception(
+            "StringComparer dispatch: the receiver has no type descriptor.");
+        return StringComparerKind::Ordinal; // unreachable (the factory throws)
+    }
+    const char* n = self->klass->name;
+    if (std::strcmp(n, "System.StringComparer.Ordinal") == 0)
+        return StringComparerKind::Ordinal;
+    if (std::strcmp(n, "System.StringComparer.OrdinalIgnoreCase") == 0)
+        return StringComparerKind::OrdinalIgnoreCase;
+    if (std::strcmp(n, "System.StringComparer.CurrentCulture") == 0)
+        return StringComparerKind::CurrentCulture;
+    if (std::strcmp(n, "System.StringComparer.CurrentCultureIgnoreCase") == 0)
+        return StringComparerKind::CurrentCultureIgnoreCase;
+    if (std::strcmp(n, "System.StringComparer.InvariantCulture") == 0)
+        return StringComparerKind::InvariantCulture;
+    if (std::strcmp(n, "System.StringComparer.InvariantCultureIgnoreCase") == 0)
+        return StringComparerKind::InvariantCultureIgnoreCase;
+    il2cpp_throw_not_supported_exception(
+        "StringComparer dispatch: the comparer type has no modeled collation.");
+    return StringComparerKind::Ordinal; // unreachable (the factory throws)
+}
+
+// The culture LOCALE selector for the culture kinds (nullptr = user default =
+// CurrentCulture, "" = invariant = InvariantCulture); the ordinal kinds never
+// reach it.
+const char* StringComparerLocale(StringComparerKind kind)
+{
+    return kind == StringComparerKind::InvariantCulture
+               || kind == StringComparerKind::InvariantCultureIgnoreCase
+             ? ""
+             : nullptr;
+}
+
+bool StringComparerIgnoreCase(StringComparerKind kind)
+{
+    return kind == StringComparerKind::OrdinalIgnoreCase
+        || kind == StringComparerKind::CurrentCultureIgnoreCase
+        || kind == StringComparerKind::InvariantCultureIgnoreCase;
+}
+
+//------------------------------------------------------------------------------
+// nb113: System.StringComparer::Compare(object, object) / Compare(string,
+// string). net48 dispatches on the RUNTIME argument types: a string pair
+// compares through the comparer's collation; a null sorts before any non-null
+// (null == null -> 0); a boxed builtin pair compares by value with the SECOND
+// operand's type validated; a foreign second operand throws ArgumentException
+// ("Object must be of type <name>."). The ordinal kinds report the RAW unit
+// difference (net48 CompareOrdinalHelper: "a" vs "c" -> -2), the culture
+// kinds report CompareStringEx's -1/0/+1.
+//
+// This entry handles the STRING pair and the null cases (the shapes the
+// transpiler can produce for a string-typed or object-typed argument); the
+// boxed-builtin / foreign-type shapes throw the net48 ArgumentException.
+//------------------------------------------------------------------------------
+int32_t il2cpp_string_comparer_compare(Il2CppObject* self, Il2CppObject* a, Il2CppObject* b)
+{
+    const StringComparerKind kind = ClassifyStringComparer(self);
+    // null ordering is comparer-independent (net48: null == null -> 0,
+    // null < non-null -> -1, non-null > null -> +1).
+    if (a == nullptr && b == nullptr) return 0;
+    if (a == nullptr) return -1;
+    if (b == nullptr) return 1;
+    const bool ordinal = kind == StringComparerKind::Ordinal
+                      || kind == StringComparerKind::OrdinalIgnoreCase;
+    if (ordinal)
+    {
+        const Il2CppString* sa = reinterpret_cast<const Il2CppString*>(a);
+        const Il2CppString* sb = reinterpret_cast<const Il2CppString*>(b);
+        // The RAW unit difference (net48 CompareOrdinalHelper), NOT the
+        // clamped -1/0/1 of il2cpp_string_compare_ordinal.
+        return kind == StringComparerKind::OrdinalIgnoreCase
+             ? il2cpp::runtime::il2cpp_string_compare_raw_ignore_case(sa, sb)
+             : il2cpp::runtime::il2cpp_string_compare_raw(sa, sb);
+    }
+    return il2cpp::runtime::il2cpp_string_compare_culture_locale(a, b,
+        StringComparerIgnoreCase(kind) ? 1 : 0, StringComparerLocale(kind));
+}
+
+//------------------------------------------------------------------------------
+// nb113: System.StringComparer::Equals(object, object) / Equals(string,
+// string). net48: reference identity first; a string pair compares under the
+// comparer's collation (the culture kinds fold case only when IgnoreCase);
+// exactly-one null is false, both null is true; a foreign second operand
+// throws ArgumentException.
+//------------------------------------------------------------------------------
+bool il2cpp_string_comparer_equals(Il2CppObject* self, Il2CppObject* a, Il2CppObject* b)
+{
+    const StringComparerKind kind = ClassifyStringComparer(self);
+    if (a == nullptr || b == nullptr)
+    {
+        return a == b; // both null -> true; exactly one null -> false
+    }
+    if (a == b)
+    {
+        return true;
+    }
+    // A string pair is the modeled shape; a non-string argument is the
+    // comparand-type mismatch (net48 ArgumentException).
+    if (a->klass == nullptr || b->klass == nullptr
+        || std::strcmp(a->klass->name, "System.String") != 0
+        || std::strcmp(b->klass->name, "System.String") != 0)
+    {
+        il2cpp_throw_argument_exception("Object must be of type String.");
+        return false; // unreachable (the factory throws)
+    }
+    const Il2CppString* sa = reinterpret_cast<const Il2CppString*>(a);
+    const Il2CppString* sb = reinterpret_cast<const Il2CppString*>(b);
+    switch (kind)
+    {
+    case StringComparerKind::Ordinal:
+        return il2cpp_string_equals_ordinal(sa, sb);
+    case StringComparerKind::OrdinalIgnoreCase:
+        return il2cpp_string_equals_ordinal_ignore_case(sa, sb);
+    default:
+        return il2cpp_string_comparer_compare(self, a, b) == 0;
+    }
+}
+
+//------------------------------------------------------------------------------
+// nb113: System.StringComparer::GetHashCode(object) / GetHashCode(string).
+// net48: null throws ArgumentNullException; a string hashes under the
+// comparer's collation (ordinal = the legacy string hash, OrdinalIgnoreCase =
+// the ASCII-folded legacy hash, culture = the NLS sort-key fold); a boxed
+// builtin hashes by its value; anything else is the Object.GetHashCode
+// address hash.
+//------------------------------------------------------------------------------
+int32_t il2cpp_string_comparer_hash(Il2CppObject* self, Il2CppObject* obj)
+{
+    const StringComparerKind kind = ClassifyStringComparer(self);
+    if (obj == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("obj");
+    }
+    if (obj->klass != nullptr && obj->klass->name != nullptr
+        && std::strcmp(obj->klass->name, "System.String") == 0)
+    {
+        // icall_string_get_hash_code_mode's StringComparison table is EXACTLY
+        // the net48 comparer map: 0 Ordinal, 1 OrdinalIgnoreCase,
+        // 2/3 CurrentCulture[IgnoreCase], 4/5 InvariantCulture[IgnoreCase]
+        // (valuesemantics.cpp; the ordinal modes are the legacy hash / its
+        // ASCII-folded form, the culture modes the NLS sort-key fold).
+        const int32_t mode = kind == StringComparerKind::Ordinal ? 0
+            : kind == StringComparerKind::OrdinalIgnoreCase ? 1
+            : kind == StringComparerKind::CurrentCulture ? 2
+            : kind == StringComparerKind::CurrentCultureIgnoreCase ? 3
+            : kind == StringComparerKind::InvariantCulture ? 4
+            : 5;
+        // OrdinalIgnoreCase has its OWN single-accumulator algorithm (net48
+        // probe-verified; see il2cpp_string_comparer_hash_ordinal_ignore_case)
+        // -- icall_string_get_hash_code_mode(1) uses the dual-accumulator
+        // lowercase fold, which is a different (netcore) construction.
+        if (mode == 1)
+        {
+            return il2cpp_string_comparer_hash_ordinal_ignore_case(obj);
+        }
+        return il2cpp::runtime::icall_string_get_hash_code_mode(obj, mode);
+    }
+    // A boxed builtin / any other object: the Object.GetHashCode value.
+    return il2cpp::runtime::icall_object_get_hash_code(obj);
+}
+
+//------------------------------------------------------------------------------
+// nb113: StringComparer.OrdinalIgnoreCase.GetHashCode(string) -- the
+// single-accumulator fold (see arraysort.h for the measured algorithm).
+//------------------------------------------------------------------------------
+int32_t il2cpp_string_comparer_hash_ordinal_ignore_case(Il2CppObject* s)
+{
+    if (s == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("s");
+    }
+    const Il2CppString* str = reinterpret_cast<const Il2CppString*>(s);
+    uint32_t h = 5381u;
+    for (int32_t i = 0; i < str->length; ++i)
+    {
+        const uint32_t u = static_cast<uint32_t>(str->chars[i]) & ~0x20u;
+        h = ((h << 5) + h) ^ u;
+    }
+    return static_cast<int32_t>(h);
 }
 
 //------------------------------------------------------------------------------
@@ -4780,6 +5121,23 @@ int32_t il2cpp_ienum_move_next(Il2CppObject* receiver)
         return il2cpp::runtime::il2cpp_sortedlist_enumerator_move_next(receiver);
     if (receiver->klass == &System_Collections_Generic_Dictionary_2_Enumerator_string_int_class)
         return il2cpp_dict_si_enumerator_move_next(receiver);
+    // C42 sqenum-b23 (icollectiondeep): the Stack/Queue snapshot enumerators
+    // carry NO typeinfo and NO vtable slots (the descriptors register only GC
+    // ref fields). The generic ienum dispatch must route them explicitly to
+    // their concrete MoveNext (stackqueue.cpp) -- without this, a foreach over
+    // a Stack/Queue threw "no reflected virtual member" at runtime.
+    if (receiver->klass == &System_Collections_Stack_Enumerator_class)
+        return il2cpp_stack_enumerator_move_next(receiver);
+    if (receiver->klass == &System_Collections_Queue_Enumerator_class)
+        return il2cpp_queue_enumerator_move_next(receiver);
+    // 轮 131: the Hashtable enumerator (IDictionaryEnumerator) carries no
+    // typeinfo/vtable -- route MoveNext to its concrete walker (hashtable.cpp).
+    if (il2cpp::runtime::icall_hashtable_enumerator_is_enumerator(receiver))
+        return il2cpp::runtime::icall_hashtable_enumerator_move_next(receiver);
+    // xmlenum (C42 pattern): the XmlNodeList snapshot enumerator registers no
+    // vtable slots -- route it explicitly to its concrete MoveNext.
+    if (receiver->klass == &System_Xml_XmlNodeListEnumerator_class)
+        return il2cpp::runtime::il2cpp_xml_nodelist_enumerator_move_next(receiver);
     const int32_t slot = FindIEnumSlot(receiver, kIEnumMoveNext, "MoveNext");
     return reinterpret_cast<IEnumFnBool>(
         RequireIEnumVtableSlot(receiver, slot, "MoveNext"))(receiver);
@@ -5061,6 +5419,10 @@ Il2CppObject* il2cpp_ienum_get_current_ref(Il2CppObject* receiver)
         return ArrayEnumRef(receiver);
     if (receiver->klass == &System_Collections_Generic_Dictionary_2_Enumerator_string_int_class)
         return il2cpp_dict_si_enumerator_get_current(receiver);
+    // xmlenum (C42 pattern): the XmlNodeList snapshot enumerator registers no
+    // vtable slots -- route it explicitly to its concrete get_Current.
+    if (receiver->klass == &System_Xml_XmlNodeListEnumerator_class)
+        return il2cpp::runtime::il2cpp_xml_nodelist_enumerator_get_current(receiver);
     const int32_t slot = FindIEnumSlot(receiver, kIEnumGetCurrentRef, "get_Current");
     return reinterpret_cast<IEnumFnRef>(
         RequireIEnumVtableSlot(receiver, slot, "get_Current"))(receiver);
@@ -5243,6 +5605,23 @@ Il2CppObject* il2cpp_ienum_get_current_obj(Il2CppObject* receiver)
         return ArrayEnumRef(receiver);
     if (receiver->klass == &System_Collections_Generic_Dictionary_2_Enumerator_string_int_class)
         return il2cpp_dict_si_enumerator_get_current(receiver);
+    // C42 sqenum-b23 (icollectiondeep): Stack/Queue snapshot enumerators have
+    // no typeinfo/vtable -- route the non-generic get_Current to the concrete
+    // readers (stackqueue.cpp). Stack reads LIFO (count-1-index), Queue reads
+    // FIFO through the ring head.
+    if (receiver->klass == &System_Collections_Stack_Enumerator_class)
+        return il2cpp_stack_enumerator_get_current(receiver);
+    if (receiver->klass == &System_Collections_Queue_Enumerator_class)
+        return il2cpp_queue_enumerator_get_current(receiver);
+    // xmlenum (C42 pattern): the XmlNodeList snapshot enumerator routes its
+    // non-generic get_Current to the concrete node reader.
+    if (receiver->klass == &System_Xml_XmlNodeListEnumerator_class)
+        return il2cpp::runtime::il2cpp_xml_nodelist_enumerator_get_current(receiver);
+    // 轮 131: the Hashtable enumerator (IDictionaryEnumerator) has no
+    // typeinfo/vtable -- the non-generic get_Current yields the current KEY
+    // (the documented DictionaryEntry-box gap, hashtable.cpp).
+    if (il2cpp::runtime::icall_hashtable_enumerator_is_enumerator(receiver))
+        return il2cpp::runtime::icall_hashtable_enumerator_get_current(receiver);
     const int32_t slot = FindIEnumSlot(receiver, kIEnumGetCurrentObj, "get_Current");
     return reinterpret_cast<IEnumFnRef>(
         RequireIEnumVtableSlot(receiver, slot, "get_Current"))(receiver);
@@ -5351,12 +5730,32 @@ void il2cpp_ienum_reset(Il2CppObject* receiver)
     // P25d: the snapshot-object receivers forward to their concrete resets
     // (the SortedList/array snapshot enumerator supports Reset).
     if (receiver->klass == &System_Collections_SortedList_Enumerator_class)
-    {
+        {
         il2cpp::runtime::il2cpp_sortedlist_enumerator_reset(receiver);
         return;
     }
     if (receiver->klass == &System_Collections_Generic_Dictionary_2_Enumerator_string_int_class)
         return; // dict enumerator resets by index -- nothing to do (idempotent)
+    // C42 sqenum-b23 (icollectiondeep): Stack/Queue snapshot enumerators have
+    // no typeinfo/vtable -- route Reset to the concrete rewinders; both reset
+    // the shared index to -1 (with the container version guard).
+    if (receiver->klass == &System_Collections_Stack_Enumerator_class)
+    {
+        il2cpp_stack_enumerator_reset(receiver);
+        return;
+    }
+    if (receiver->klass == &System_Collections_Queue_Enumerator_class)
+    {
+        il2cpp_queue_enumerator_reset(receiver);
+        return;
+    }
+    // 轮 131: the Hashtable enumerator has no typeinfo/vtable -- Reset rewinds
+    // its own cursor (hashtable.cpp).
+    if (il2cpp::runtime::icall_hashtable_enumerator_is_enumerator(receiver))
+    {
+        il2cpp::runtime::icall_hashtable_enumerator_reset(receiver);
+        return;
+    }
     const int32_t slot = FindIEnumSlot(receiver, kIEnumReset, "Reset");
     reinterpret_cast<IEnumFnVoid>(
         RequireIEnumVtableSlot(receiver, slot, "Reset"))(receiver);

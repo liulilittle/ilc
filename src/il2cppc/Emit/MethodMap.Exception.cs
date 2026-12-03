@@ -116,6 +116,329 @@ public static partial class MethodRefResolver
         }
     }
 
+    // 轮 205: the CultureNotFoundException ctor shapes (net48 mscorlib).
+    // 'paramTypes' is the decoded MethodSignatureCoder text ("r:System.String,...").
+    // Returns the IL argument index of each semantic slot (-1 = "no argument"),
+    // with the SAME slot convention as TryArgExceptionCtorShape:
+    //   message | paramName | inner.
+    //
+    // The shared (string) / (string, Exception) shapes are handled by the arms
+    // above; this table covers the five culture-specific overloads:
+    //   (paramName, invalidCultureName)                 -> param=0
+    //   (message, id, inner)                            -> msg=0, inner=2
+    //   (paramName, id, message)                        -> param=0, msg=2
+    //   (message, name, inner)                          -> msg=0, inner=2
+    //   (message, id, message)   [same ps as (p,id,m)]  -> msg=0
+    // The (paramName, id, message) and (message, id, message) forms share the
+    // raw bytes AND the decoded text; netcore's type declares only the latter,
+    // so the shape is interpreted as (message, id, message) -- the first string
+    // rides the message slot (documented).
+    public static bool TryCultureNotFoundCtorShape(string? paramTypes,
+        out int messageArg, out int paramArg, out int innerArg)
+    {
+        messageArg = -1; paramArg = -1; innerArg = -1;
+        var ps = string.IsNullOrEmpty(paramTypes) ? Array.Empty<string>() : paramTypes.Split(',');
+        if (ps.Length < 2 || ps[0] != "r:System.String") return false;
+        switch (ps.Length)
+        {
+            case 2 when ps[1] == "r:System.String":
+                paramArg = 0;              // (paramName, invalidCultureName)
+                return true;
+            case 3:
+                // (message, id, inner) / (message, name, inner): the message is
+                // slot 0 and the inner slot 2; the middle operand (int id or
+                // string name) is dropped.
+                if (ps[2] == "r:System.Exception")
+                {
+                    messageArg = 0; innerArg = 2;
+                    return true;
+                }
+                // (paramName, id, message) / (message, id, message) /
+                // (message, name, message): ps[1] is the int32 identifier or a
+                // string. netcore declares (message, id, message), so the FIRST
+                // string rides the message slot and the trailing one ParamName.
+                if (ps[1] == "i"
+                    || (ps[1] == "r:System.String" && ps[2] == "r:System.String"))
+                {
+                    messageArg = 0; paramArg = 2;
+                    return true;
+                }
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    // 轮 206: the (string message, string second[, Exception inner]) ctor family.
+    //
+    // net48 declares this shape on eleven exception owners whose second operand is
+    // a NAME the modelled instance does not carry (FileNotFoundException/
+    // FileLoadException/BadImageFormatException's fileName; MissingField/Member/
+    // MethodException's className/memberName; ObjectDisposedException's objectName;
+    // DuplicateWaitObjectException's parameterName; CryptographicException's
+    // format-insert; CryptographicUnexpectedOperationException; and
+    // MissingSatelliteAssemblyException's cultureName). Every one calls
+    // base(message) or base(message ?? default) and stores the second string in a
+    // private field (see reference/netcore .../System.Private.CoreLib), so the
+    // MESSAGE + INNER chain + the type's default _HResult are all that survives
+    // here. The second string is a DECLARED deviation (no field on the instance).
+    //
+    // 'paramTypes' is the decoded MethodSignatureCoder text ("r:System.String,...").
+    // Returns the IL argument index of each semantic slot (-1 = "no argument"),
+    // SAME slot convention as TryCultureNotFoundCtorShape:
+    //   message | second | inner.
+    public static bool TryExceptionSecondArgCtorShape(string owner, string? paramTypes,
+        out int messageArg, out int secondArg, out int innerArg)
+    {
+        messageArg = -1; secondArg = -1; innerArg = -1;
+        if (!IsExceptionReceiverType(owner)) return false;
+        var ps = string.IsNullOrEmpty(paramTypes) ? Array.Empty<string>() : paramTypes.Split(',');
+        switch (ps.Length)
+        {
+            case 2 when ps[0] == "r:System.String" && ps[1] == "r:System.String":
+                messageArg = 0; secondArg = 1;
+                return true;
+            case 3 when ps[0] == "r:System.String" && ps[1] == "r:System.String"
+                && ps[2] == "r:System.Exception":
+                messageArg = 0; secondArg = 1; innerArg = 2;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // 轮 207: the HResult ctor family (errorCode overrides the instance _HResult).
+    //
+    // net48 declares an (int errorCode) or (string message, int errorCode) ctor on
+    // these owners; every one stores base(message ?? default) and assigns
+    // _HResult = errorCode (IOException/InvalidCastException/COMException/
+    // ExternalException take (message, hresult); CryptographicException and
+    // XmlSyntaxException take (errorCode[, resId])). The second string of
+    // XmlSyntaxException has no field here -- a DECLARED deviation.
+    //
+    // 'paramTypes' is the decoded MethodSignatureCoder text ("r:System.String,i").
+    // Returns the IL argument index of each semantic slot (-1 = "no argument"):
+    //   message | hresult.
+    public static bool TryExceptionHResultCtorShape(string owner, string? paramTypes,
+        out int messageArg, out int hresultArg)
+    {
+        messageArg = -1; hresultArg = -1;
+        if (!IsExceptionReceiverType(owner)) return false;
+        var ps = string.IsNullOrEmpty(paramTypes) ? Array.Empty<string>() : paramTypes.Split(',');
+        switch (ps.Length)
+        {
+            case 1 when ps[0] == "i":
+                hresultArg = 0;
+                return true;
+            case 2 when ps[0] == "r:System.String" && ps[1] == "i":
+                messageArg = 0; hresultArg = 1;
+                return true;
+            case 2 when ps[0] == "i" && ps[1] == "r:System.String":
+                // XmlSyntaxException(errorCode, resId): the resId is dropped.
+                hresultArg = 0;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // 轮 208: the "extra operand" ctor family -- a message (and sometimes an
+    // inner exception) plus one operand this runtime models no field for.
+    //
+    // net48 declares these shapes on nine owners (reference/netcore
+    // .../System.Private.CoreLib):
+    //   NotFiniteNumberException      (double) / (string,double)
+    //                                / (string,double,Exception)
+    //   OperationCanceledException    (CancellationToken) / (string,CT)
+    //                                / (string,Exception,CT)
+    //   AbandonedMutexException       (int,WaitHandle) / (string,int,WaitHandle)
+    //                                / (string,Exception,int,WaitHandle)
+    //   ReflectionTypeLoadException   (Type[],Exception[]) / (Type[],Exception[],string)
+    //   TargetInvocationException     (Exception)          [inner; default message]
+    //   TaskSchedulerException        (Exception)          [inner; default message]
+    //   DecoderFallbackException      (string,byte[],int)
+    //   HostProtectionException       (string,HostProtectionResource,HostProtectionResource)
+    //
+    // Every one stores base(message ?? default[, inner]) and keeps the extra
+    // operand in a private field (_offendingNumber / CancellationToken /
+    // _mutex+_mutexIndex / Types+LoaderExceptions / BytesUnknown+Index /
+    // DemandedResources+ProtectedResources). None of those fields exist on this
+    // model's exception instance -- a DECLARED deviation (the same rule as the
+    // second-arg name of 轮206). What IS preserved: Message, InnerException and
+    // the type's default _HResult (LookupExceptionHResult via the owner literal,
+    // which icall_exception_ctor_message_inner derives from the object's own
+    // descriptor -- no literal needed here).
+    //
+    // The single-Exception forms (TargetInvocation/TaskScheduler) take the
+    // INNER slot with NO message argument: net48 routes them to
+    // base(SR.Arg_TargetInvocationException, inner), so get_Message answers the
+    // type's default text. The (Type[],Exception[]) form's Exception[] is
+    // LoaderExceptions (an ARRAY field), NOT the inner chain -- both arrays are
+    // dropped; only the optional trailing string rides the message slot.
+    //
+    // 'paramTypes' is the decoded MethodSignatureCoder text. Returns the IL
+    // argument index of each semantic slot (-1 = "no argument"):
+    //   message | inner.
+    public static bool TryExceptionExtraArgCtorShape(string owner, string? paramTypes,
+        out int messageArg, out int innerArg)
+    {
+        messageArg = -1; innerArg = -1;
+        var ps = string.IsNullOrEmpty(paramTypes) ? Array.Empty<string>() : paramTypes.Split(',');
+        const string Str = "r:System.String";
+        const string Ex = "r:System.Exception";
+        // The operand shapes below are not unique across the exception family
+        // (any System.*Exception whose name ends in "Exception" passes the
+        // structural test), so each arm is gated on the owner that declares it.
+        switch (owner)
+        {
+            case "System.NotFiniteNumberException":
+                switch (ps.Length)
+                {
+                    case 1 when ps[0] == "d":
+                        return true;
+                    case 2 when ps[0] == Str && ps[1] == "d":
+                        messageArg = 0;
+                        return true;
+                    case 3 when ps[0] == Str && ps[1] == "d" && ps[2] == Ex:
+                        messageArg = 0; innerArg = 2;
+                        return true;
+                    default: return false;
+                }
+            case "System.OperationCanceledException":
+                switch (ps.Length)
+                {
+                    case 1 when ps[0].StartsWith("V:", StringComparison.Ordinal):
+                        return true;
+                    case 2 when ps[0] == Str && ps[1].StartsWith("V:", StringComparison.Ordinal):
+                        messageArg = 0;
+                        return true;
+                    case 3 when ps[0] == Str && ps[1] == Ex && ps[2].StartsWith("V:", StringComparison.Ordinal):
+                        messageArg = 0; innerArg = 1;
+                        return true;
+                    default: return false;
+                }
+            case "System.Threading.AbandonedMutexException":
+                switch (ps.Length)
+                {
+                    case 2 when ps[0] == "i" && ps[1] == "r:System.Threading.WaitHandle":
+                        return true;
+                    case 3 when ps[0] == Str && ps[1] == "i" && ps[2] == "r:System.Threading.WaitHandle":
+                        messageArg = 0;
+                        return true;
+                    case 4 when ps[0] == Str && ps[1] == Ex && ps[2] == "i"
+                        && ps[3] == "r:System.Threading.WaitHandle":
+                        messageArg = 0; innerArg = 1;
+                        return true;
+                    default: return false;
+                }
+            case "System.Reflection.ReflectionTypeLoadException":
+                switch (ps.Length)
+                {
+                    case 2 when ps[0] == "r:System.Type[]" && ps[1] == "r:System.Exception[]":
+                        return true;
+                    case 3 when ps[0] == "r:System.Type[]" && ps[1] == "r:System.Exception[]" && ps[2] == Str:
+                        messageArg = 2;
+                        return true;
+                    default: return false;
+                }
+            // TargetInvocation(Exception inner) / TaskScheduler(Exception inner)
+            case "System.Reflection.TargetInvocationException" or "System.Threading.Tasks.TaskSchedulerException":
+                if (ps.Length == 1 && ps[0] == Ex)
+                {
+                    innerArg = 0;
+                    return true;
+                }
+                return false;
+            // TaskCanceledException(Task task): base(defaultMessage, task?.
+            // CancellationToken ?? None). This model carries neither _canceledTask
+            // nor the CT, so the operand rides no slot and Message is default.
+            case "System.Threading.Tasks.TaskCanceledException":
+                if (ps.Length == 1 && ps[0] == "r:System.Threading.Tasks.Task")
+                {
+                    return true;
+                }
+                return false;
+            case "System.Text.DecoderFallbackException":
+                // 'r:u1[]' -- the SZARRAY encoder keeps the primitive element code
+                if (ps.Length == 3 && ps[0] == Str && ps[1] == "r:u1[]" && ps[2] == "i")
+                {
+                    messageArg = 0;
+                    return true;
+                }
+                return false;
+            case "System.Security.HostProtectionException":
+                if (ps.Length == 3 && ps[0] == Str
+                    && ps[1] == "V:System.Security.Permissions.HostProtectionResource"
+                    && ps[2] == "V:System.Security.Permissions.HostProtectionResource")
+                {
+                    messageArg = 0;
+                    return true;
+                }
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    // 轮 209: the collection-arg ctor family -- AggregateException's
+    // IEnumerable<Exception>/Exception[] forms plus SecurityException(string,
+    // Type, string).
+    //
+    // net48 (reference/netcore .../System.Private.CoreLib):
+    //   AggregateException(IEnumerable<Exception>)   : this(default, inner ?? throw ANE)
+    //   AggregateException(params Exception[])       : this(default, inner ?? throw ANE)
+    //   AggregateException(string, IEnumerable<Exc>) : this(message, new List<>(...).ToArray(), false)
+    //   AggregateException(string, params Exception[]): this(message, ..., true)
+    //   private AggregateException(string message, Exception[] inner, bool clone)
+    //       : base(message ?? defaultMessage, inner.Length > 0 ? inner[0] : null)
+    //       { _innerExceptions = ... }
+    //   SecurityException(string message, Type type, string state)
+    //       : base(message ?? SR.Arg_SecurityException)   [PermissionType = type]
+    //
+    // This runtime carries NEITHER _innerExceptions nor the InnerExceptions
+    // read-only view NOR PermissionType, and it cannot enumerate an arbitrary
+    // IEnumerable on the side table -- a DECLARED deviation. Only Message
+    // survives (the AggregateException forms with no message argument get the
+    // type's default text; the inner chain is NOT modelled, so the base
+    // `inner[0]` rule is dropped rather than guessed from an unenumerable
+    // source). SecurityException(string,Type,string) keeps its message and
+    // drops Type/state.
+    //
+    // 'paramTypes' is the decoded MethodSignatureCoder text. Returns the IL
+    // argument index of the message slot (-1 = "no argument"); inner stays -1.
+    public static bool TryExceptionCollectionArgCtorShape(string owner, string? paramTypes,
+        out int messageArg, out int innerArg)
+    {
+        messageArg = -1; innerArg = -1;
+        var ps = string.IsNullOrEmpty(paramTypes) ? Array.Empty<string>() : paramTypes.Split(',');
+        const string Str = "r:System.String";
+        // GENERICINST encodes as "r:{Def}<{args}>"; IEnumerable<Exception> is the
+        // exact BCL declaration (IEnumerable`1<System.Exception>).
+        const string EnumEx = "r:System.Collections.Generic.IEnumerable`1<r:System.Exception>";
+        switch (owner)
+        {
+            case "System.AggregateException":
+                switch (ps.Length)
+                {
+                    case 1 when ps[0] == "r:System.Exception[]" || ps[0] == EnumEx:
+                        return true;
+                    case 2 when ps[0] == Str && (ps[1] == "r:System.Exception[]" || ps[1] == EnumEx):
+                        messageArg = 0;
+                        return true;
+                    default: return false;
+                }
+            case "System.Security.SecurityException":
+                if (ps.Length == 3 && ps[0] == Str && ps[1] == "r:System.Type" && ps[2] == Str)
+                {
+                    messageArg = 0;
+                    return true;
+                }
+                return false;
+            default:
+                return false;
+        }
+    }
+
     private static ResolvedMethod? TryMapException(string owner, string name, byte[] ps, int count, byte[]? genArgs,
         string? receiverType, bool receiverIsAddress, string? arg0Type, string? arg1Type, string? paramTypes)
     {
@@ -194,6 +517,108 @@ public static partial class MethodRefResolver
                 // Exception CLASS (0x12). The inner arg passes through "".
                 if (count == 2 && ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x12)
                     return I("il2cpp::runtime::icall_exception_ctor_message_inner", 2, false, false, true, new[] { "", "s", "" });
+                // 轮 120: the parameterless System.Exception::.ctor() -- the
+                // base exception has no message/inner to capture, so the same
+                // carrier no-op as System.Object::.ctor serves it (M2/M3 +
+                // audit H8). Without this arm the owner-level publicapi query
+                // answered "unmapped" and the generated-name fallback would
+                // have been a phantom.
+                if (count == 0 && ps.Length == 0)
+                    return new ResolvedMethod("il2cpp::runtime::il2cpp_object_ctor_nop", 0, false, false, false,
+                        Array.Empty<bool>(), true);
+                // 轮 205: the CultureNotFoundException ctor family. net48
+                // (CultureNotFoundException.cs) declares five shapes beyond the
+                // shared (string) / (string, Exception) ones:
+                //   (paramName, invalidCultureName)
+                //   (message, invalidCultureId, innerException)
+                //   (paramName, invalidCultureId, message)
+                //   (message, invalidCultureName, innerException)
+                //   (message, invalidCultureId, message)   [netcore]
+                // They share the raw ps bytes of those two shared shapes
+                // ([0x0E,0x0E] / [0x0E,0x08,*] / [0x0E,0x0E,0x12]), so the
+                // DECODED parameter-type text is the discriminator -- the
+                // DateTimeOverflow/DateTime precedent. The runtime entry stores
+                // message/paramName/inner in the SAME side table; the culture
+                // identifier (name or id) has no field on the modelled instance,
+                // so it is dropped (documented deviation).
+                if (owner == "System.Globalization.CultureNotFoundException"
+                    && TryCultureNotFoundCtorShape(paramTypes, out var cnMsgArg, out var cnParamArg, out var cnInnerArg))
+                {
+                    // ParamCount counts the ICALL's parameters: the receiver
+                    // plus the three semantic slots the runtime entry takes.
+                    static int ShiftCn(int i) => i < 0 ? -1 : i + 1;
+                    return new ResolvedMethod("il2cpp::runtime::icall_exception_ctor_culture_not_found",
+                        4, false, false, false,
+                        Enumerable.Repeat(false, 4).ToArray(), true,
+                        ParamTypeNames: new[] { "", "s", "s", "" },
+                        ArgOrder: new[] { 0, ShiftCn(cnMsgArg), ShiftCn(cnParamArg), ShiftCn(cnInnerArg) });
+                }
+                // 轮 206: the (string message, string second[, Exception inner])
+                // family -- eleven owners whose second operand is a name the
+                // modelled instance does not carry (documented deviation). The
+                // runtime entry takes (self, message, second, inner) and derives
+                // the type's default _HResult from the owner-name literal.
+                if (TryExceptionSecondArgCtorShape(owner, paramTypes, out var secMsgArg,
+                        out var secSecondArg, out var secInnerArg))
+                {
+                    static int ShiftSec(int i) => i < 0 ? -1 : i + 1;
+                    return new ResolvedMethod("il2cpp::runtime::icall_exception_ctor_second_arg",
+                        4, false, false, false,
+                        Enumerable.Repeat(false, 4).ToArray(), true,
+                        ParamTypeNames: new[] { "", "s", "s", "" },
+                        ArgOrder: new[] { 0, ShiftSec(secMsgArg), ShiftSec(secSecondArg), ShiftSec(secInnerArg) },
+                        AppendLiterals: new[] { owner });
+                }
+                // 轮 207: the HResult ctor family -- (string message, int errorCode)
+                // and (int errorCode[, string resId]). The runtime entry stores the
+                // message and overrides the instance _HResult with the code; a null
+                // code slot keeps the type's default.
+                if (TryExceptionHResultCtorShape(owner, paramTypes, out var hrMsgArg, out var hrArg))
+                {
+                    static int ShiftHr(int i) => i < 0 ? -1 : i + 1;
+                    return new ResolvedMethod("il2cpp::runtime::icall_exception_ctor_hresult",
+                        3, false, false, false,
+                        Enumerable.Repeat(false, 3).ToArray(), true,
+                        ParamTypeNames: new[] { "", "s", "i" },
+                        ArgOrder: new[] { 0, ShiftHr(hrMsgArg), ShiftHr(hrArg) },
+                        AppendLiterals: new[] { owner });
+                }
+                // 轮 208: the extra-operand ctor family -- message(+inner) plus a
+                // value/array operand with no field here. Same runtime entry as
+                // the shared (string[, Exception]) shapes; only the ArgOrder
+                // differs (the dropped operands ride no slot).
+                if (TryExceptionExtraArgCtorShape(owner, paramTypes, out var exMsgArg, out var exInnerArg))
+                {
+                    static int ShiftEx(int i) => i < 0 ? -1 : i + 1;
+                    return new ResolvedMethod("il2cpp::runtime::icall_exception_ctor_message_inner",
+                        2, false, false, true,
+                        Enumerable.Repeat(false, 2).ToArray(), true,
+                        ParamTypeNames: new[] { "", "s", "" },
+                        ArgOrder: new[] { 0, ShiftEx(exMsgArg), ShiftEx(exInnerArg) });
+                }
+                // 轮 209: the collection-arg family -- AggregateException's
+                // IEnumerable<Exception>/Exception[] forms and
+                // SecurityException(string,Type,string). Same runtime entry as
+                // the shared (string[, Exception]) shapes; only the message slot
+                // is fed (the collection/type/state operands ride no slot).
+                if (TryExceptionCollectionArgCtorShape(owner, paramTypes, out var colMsgArg, out var colInnerArg))
+                {
+                    static int ShiftCol(int i) => i < 0 ? -1 : i + 1;
+                    return new ResolvedMethod("il2cpp::runtime::icall_exception_ctor_message_inner",
+                        2, false, false, true,
+                        Enumerable.Repeat(false, 2).ToArray(), true,
+                        ParamTypeNames: new[] { "", "s", "" },
+                        ArgOrder: new[] { 0, ShiftCol(colMsgArg), ShiftCol(colInnerArg) });
+                }
+                // SecurityException .ctor(string, Object, Object, MethodInfo, Object, IPermission)
+                // and .ctor(string, AssemblyName, PermissionSet, PermissionSet, MethodInfo,
+                // SecurityAction, Object, IPermission, Evidence) -- permission-based
+                // ctors with no runtime surface. LOUD rather than returning null.
+                if (owner == "System.Security.SecurityException")
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no runtime surface): System.Security.SecurityException.{name} -- " +
+                        "permission-based SecurityException ctors are not modeled by the AOT runtime " +
+                        "[Reference Source mscorlib/system/security/securityexception.cs]");
                 return null;
             // nb1 EXC-CHAIN: get_InnerException on a CONSTRUCTED-exception
             // receiver (tracked as "System.Exception") -- read the inner
@@ -245,18 +670,45 @@ public static partial class MethodRefResolver
                         new[] { "" }, returnTypeName: "System.Exception");
                 return null;
             // nb1 EXC-CHAIN: constant-null property surface (net48 returns
-            // null for a constructed, never-thrown exception). Source /
-            // HelpLink / StackTrace are strings; TargetSite is a MethodBase
-            // (still null). The receiver passes through "" (dropped by the
-            // runtime icall -- icall_exception_get_null_ref).
-            case "get_Source":
-            case "get_HelpLink":
+            // null for a constructed, never-thrown exception). TargetSite is a
+            // MethodBase (still null); StackTrace is a string but the carrier
+            // has no frame stack. The receiver passes through "" (dropped by
+            // the runtime icall -- icall_exception_get_null_ref).
+            // 轮 129: get_Source / get_HelpLink MOVED OFF this arm -- a
+            // constructed exception defaults to String.Empty and the instance
+            // stores the set value (see the setter arms below).
             case "get_StackTrace":
                 return I("il2cpp::runtime::icall_exception_get_null_ref", 0, true, true, true,
+                    new[] { "" }, returnTypeName: "System.String");
+            // 轮 129: Exception.Source / HelpLink -- the INSTANCE strings. A
+            // constructed exception defaults to String.Empty (net48-probed),
+            // and set_Source / set_HelpLink store the value on the instance.
+            case "get_Source":
+                return I("il2cpp::runtime::icall_exception_get_source", 0, true, true, true,
+                    new[] { "" }, returnTypeName: "System.String");
+            case "get_HelpLink":
+                return I("il2cpp::runtime::icall_exception_get_help_link", 0, true, true, true,
                     new[] { "" }, returnTypeName: "System.String");
             case "get_TargetSite":
                 return I("il2cpp::runtime::icall_exception_get_null_ref", 0, true, true, true,
                     new[] { "" }, returnTypeName: "System.Reflection.MethodBase");
+            // 轮 129: the instance setters. net48: a null receiver throws
+            // NullReferenceException (the runtime icall's ThrowIfNullReceiver);
+            // the value crosses as Il2CppString* ("s").
+            case "set_Source":
+                return I("il2cpp::runtime::icall_exception_set_source", 1, false, false, true, new[] { "", "s" });
+            case "set_HelpLink":
+                return I("il2cpp::runtime::icall_exception_set_help_link", 1, false, false, true, new[] { "", "s" });
+            // 轮 130: GetObjectData(SerializationInfo, StreamingContext) -- a
+            // no-op with a documented deviation (the runtime has no
+            // serialization stack, so net48's 12 written entries are dropped).
+            // The icall takes the two arguments as unmanaged references; the
+            // StreamingContext VALUE argument crosses through its address
+            // ("deref:v" -- the value-type parameter precedent), the
+            // SerializationInfo reference as "".
+            case "GetObjectData":
+                return I("il2cpp::runtime::icall_exception_get_object_data", 2, false, false, true,
+                    new[] { "", "", "" });
             case "ToString":
                 // excapi1 (2026-10-24): Exception.ToString() on a CONSTRUCTED
                 // exception -- the runtime icall renders "<TypeName>: <Message>"
@@ -306,10 +758,13 @@ public static partial class MethodRefResolver
                     "LOUD whitelist (corelib-p0 gap): Exception.GetMessageFromNativeResources is a QCall whose " +
                     "out channel is a CoreLib-internal StringHandleOnStack struct with no C++ value model -- see " +
                     "docs/audit/b5-gaps.md");
-            default:
-                return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no exception surface): {owner}::{name} -- " +
+                "the AOT synchronous-completion model has no exception property/member icalls " +
+                "[Reference Source mscorlib/system/security/permissions/securityexception.cs]");
         }
     }
+
 
     //--------------------------------------------------------------------------
     // excapi1: System.Collections.IDictionary (System.Exception.Data). The
@@ -334,8 +789,10 @@ public static partial class MethodRefResolver
                 if (ps.Length == 2 && ps[0] == 0x1C && ps[1] == 0x1C)
                     return I("il2cpp::runtime::icall_hashtable_set", 2, false, false, true, new[] { "", "", "" });
                 return null;
-            default:
-                return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no IDictionary surface): IDictionary::{name} -- " +
+                "the AOT synchronous-completion model has no IDictionary icall beyond get_Count/get_Item/set_Item " +
+                "[Reference Source mscorlib/system/collections/idictionary.cs]");
         }
     }
 }

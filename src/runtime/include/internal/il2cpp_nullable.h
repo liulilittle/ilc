@@ -57,6 +57,33 @@ int32_t il2cpp_nullable_get_hash_code(Il2CppObject* obj);
 // Nullable<T>.Equals(object): null-aware comparison of the boxed payloads.
 bool il2cpp_nullable_equals(Il2CppObject* a, Il2CppObject* b);
 
+// static Nullable.Compare<T>(T? n1, T? n2) -> int32 (net48 Nullable.cs:79):
+//   both no-value          -> 0
+//   only n1 has a value    -> 1
+//   only n2 has a value    -> -1
+//   both have a value      -> Comparer<T>.Default.Compare(payload, payload)
+// The runtime models a nullable as an Il2CppObject* (nullptr = no value), so
+// the ordering reduces to the BOXED-payload comparison; the primitive box
+// types carry their own order and anything else falls back to equality-order
+// (0 when equal by value, otherwise -1/1 by the boxed address order -- a
+// documented simplification for non-primitive T, which this AOT model does not
+// register).
+int32_t il2cpp_nullable_compare(Il2CppObject* a, Il2CppObject* b);
+
+// Nullable<T> box/unbox for int32 payload (op_Implicit/int -> Nullable<int> and
+// op_Explicit/Nullable<int> -> int). Boxes through System_Int32_class so the
+// boxed object carries int32 type identity; unbox type-checks the box.
+Il2CppObject* icall_nullable_box_int32(int32_t value);
+int32_t icall_nullable_unbox_int32(Il2CppObject* obj);
+
+// Nullable<T> box/unbox for an open-GENERICINST parameter (op_Implicit<T>
+// Nullable<T> and op_Explicit(Nullable<T>) -> T). The parameter itself is the
+// generic instantiation; box wraps the value slot as a boxed T, unbox extracts
+// it. Empty path throws InvalidOperationException ("Nullable object must have
+// a value.", net48 contract).
+Il2CppObject* icall_nullable_box_mvar(void* valueAddr);
+void* icall_nullable_unbox_mvar(Il2CppObject* obj);
+
 // Box/unbox for the 8-byte and 16-byte BCL value types (the Nullable<T>
 // ctor/value paths and the ordinary box/unbox IL).
 Il2CppObject* icall_box_date_time(Il2CppDateTime value);

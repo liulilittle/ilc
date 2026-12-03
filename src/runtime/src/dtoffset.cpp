@@ -122,6 +122,47 @@ void icall_dtoffset_ctor_ymd(Il2CppDateTimeOffset* out, int32_t year,
     icall_dtoffset_ctor(out, local, offset);
 }
 
+// DateTimeOffset(y,m,d,h,mi,s,ms,offset) -- the millisecond component ctor.
+void icall_dtoffset_ctor_ticks(Il2CppDateTimeOffset* out, int32_t year,
+                               int32_t month, int32_t day, int32_t hour,
+                               int32_t minute, int32_t second,
+                               int32_t millisecond, Il2CppTimeSpan offset)
+{
+    const Il2CppDateTime local = icall_datetime_from_ymdhms_ms(
+        year, month, day, hour, minute, second, millisecond);
+    icall_dtoffset_ctor(out, local, offset);
+}
+
+// DateTimeOffset(DateTime) -- Kind=Utc -> offset zero; otherwise the host
+// local offset (net48 datetimeoffset.cs:178).
+void icall_dtoffset_ctor_datetime(Il2CppDateTimeOffset* out,
+                                  Il2CppDateTime dateTime)
+{
+    // The runtime tracks no Kind (the single-zone doctrine); net48's Utc-kind
+    // branch reads a stored kind bit this model does not carry. The observed
+    // host answer is the LOCAL offset for a wall-clock input, so that branch
+    // is the implemented one.
+    const int64_t offsetSeconds = il2cpp_timezone_get_utc_offset();
+    Il2CppTimeSpan offset;
+    offset.ticks = (offsetSeconds / 60) * 600000000LL; // whole minutes
+    icall_dtoffset_ctor(out, dateTime, offset);
+}
+
+// DateTimeOffset(long ticks, TimeSpan offset): the UTC-tick ctor.
+void icall_dtoffset_ctor_ticks_offset(Il2CppDateTimeOffset* out, int64_t ticks,
+                                      Il2CppTimeSpan offset)
+{
+    const int32_t minutes = ValidateOffset(offset);
+    if (ticks < 0 || ticks > kMaxTicks)
+    {
+        il2cpp_throw_argument_out_of_range_exception(
+            "offset",
+            "The UTC time represented when the offset is applied must be between year 0 and 10,000.");
+    }
+    out->utcTicks = ticks;
+    out->offsetMinutes = minutes;
+}
+
 //------------------------------------------------------------------------------
 // DateTimeOffset.UtcNow -- DateTime.UtcNow with offset ZERO (net48; the
 // oracle prints "00:00:00"). Returns the 16-byte value directly (the

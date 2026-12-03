@@ -53,6 +53,61 @@ public class MethodMapCalendarTests
     }
 
     //--------------------------------------------------------------------------
+    // calendarcase (wheel 229): the base System.Globalization.Calendar owner is
+    // invoked by `var cal = new GregorianCalendar(); cal.IsLeapYear(2000)` --
+    // csc's callvirt parent is Calendar (net48 declares IsLeapYear(int) on the
+    // base). The hint-less FIRST pass (receiverType == null) must DEFER (return
+    // null), not throw -- the receiver-aware re-resolve carries the
+    // GregorianCalendar hint and selects the calendar domain. A non-Gregorian
+    // concrete receiver stays LOUD (Julian/Hebrew leap rules differ).
+    //--------------------------------------------------------------------------
+    [Fact]
+    public void Resolve_CalendarBase_IsLeapYear_Hintless_Defers()
+    {
+        // The hint-less first pass does NOT throw LOUD -- it returns null
+        // (deferral contract), which the outer Resolve wraps into the
+        // fictional generated-name fallback (IsFictionalBclFallback). The
+        // receiver-aware re-resolve then selects the real calendar arm.
+        var resolved = ResolveCalendarBaseMember("IsLeapYear",
+            new byte[] { 0x20, 0x01, 0x08, 0x08 }, null);
+
+        Assert.NotNull(resolved);
+        Assert.True(resolved!.IsFictionalBclFallback);
+        Assert.StartsWith("System_Globalization_Calendar_IsLeapYear_", resolved.CppName);
+    }
+
+    [Fact]
+    public void Resolve_CalendarBase_IsLeapYear_GregorianReceiver_MapsToIcall()
+    {
+        var resolved = ResolveCalendarBaseMember("IsLeapYear",
+            new byte[] { 0x20, 0x01, 0x08, 0x08 }, "System.Globalization.GregorianCalendar");
+
+        Assert.Equal("il2cpp::runtime::icall_calendar_is_leap_year", resolved!.CppName);
+        Assert.True(resolved.IsInstance);
+        Assert.Equal(1, resolved.ParamCount);
+        Assert.False(resolved.IsFictionalBclFallback);
+    }
+
+    [Fact]
+    public void Resolve_CalendarBase_IsLeapYear_OtherReceiver_IsLoud()
+    {
+        // A non-Gregorian concrete calendar receiver (Julian) stays LOUD.
+        var ex = Assert.Throws<NotSupportedException>(() => ResolveCalendarBaseMember("IsLeapYear",
+            new byte[] { 0x20, 0x01, 0x08, 0x08 }, "System.Globalization.JulianCalendar"));
+
+        Assert.Contains("no dynamic assembly load context", ex.Message);
+    }
+
+    private static ResolvedMethod? ResolveCalendarBaseMember(string memberName, byte[] signature, string? receiverType)
+    {
+        using var reader = new PEReader(Synthesize("System.Globalization", "Calendar", memberName, signature));
+        var md = reader.GetMetadataReader();
+        var handle = md.MemberReferences.Single(h => md.GetString(md.GetMemberReference(h).Name) == memberName);
+        return MethodRefResolver.Resolve(md, MetadataTokens.GetToken(handle), Array.Empty<TypeDef>(),
+            receiverType, false, null, null);
+    }
+
+    //--------------------------------------------------------------------------
     // Helpers -- synthetic PE construction (same pipeline as MethodMapTests.Guid)
     //--------------------------------------------------------------------------
     private static ResolvedMethod? ResolveMember(MemoryStream pe, string memberName)

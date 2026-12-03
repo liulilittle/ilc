@@ -345,15 +345,17 @@ public class MethodMapEnumTests
     }
 
     //--------------------------------------------------------------------------
-    // Unknown member -> the generated-name path (dispatch miss).
+    // Unknown member -> a LOUD whitelist rejection (System.Enum is an internal
+    // ICALL owner, so a dispatch miss must never become a generated symbol).
     //--------------------------------------------------------------------------
     [Fact]
-    public void Resolve_Enum_UnknownMember_FallsBackToGeneratedName()
+    public void Resolve_Enum_UnknownMember_IsLoudWhitelist()
     {
-        var resolved = ResolveMember("Future", Sig(0x08, 0x08));
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember("Future", Sig(0x08, 0x08)));
 
-        Assert.StartsWith("System_Enum_Future_", resolved.CppName);
-        Assert.Equal(1, resolved.ParamCount);
+        Assert.Contains("System.Enum::Future", ex.Message);
+        Assert.Contains("not wired in M5", ex.Message);
     }
 
     //--------------------------------------------------------------------------

@@ -295,5 +295,59 @@ Il2CppObject* icall_threadobj_internal_cross_context_callback(int32_t contextId,
 void icall_threadobj_set_abort_reason(Il2CppObject* self, Il2CppObject* reason);
 Il2CppObject* icall_threadobj_get_abort_reason(Il2CppObject* self);
 void icall_threadobj_clear_abort_reason(Il2CppObject* self);
+// thread135: the Thread members the core-publicapi gate reported unmapped.
+// net48 contract measured on .NET Framework 4.8 (c135 t1/t2/t3/t4/t6).
+//   * Abort()/Abort(object) on RUNNING, NEW or FINISHED threads never throws;
+//     the thread reports ThreadState.Aborted afterwards.
+//   * Suspend() on a NEW or FINISHED thread throws ThreadStateException.
+//   * Resume() on a not-user-suspended thread throws ThreadStateException.
+//   * ResetAbort() with no abort request throws ThreadStateException.
+//   * GetCompressedStack()/SetCompressedStack() ALWAYS throw
+//     InvalidOperationException (net48 deprecation shim).
+//   * get_ExecutionContext is null for a never-started thread, non-null for
+//     the CURRENT thread.
+//   * get_CurrentContext answers the default context carrier.
+//   * get_CurrentPrincipal is a PER-THREAD reference (default: a
+//     GenericPrincipal with an unauthenticated identity).
+void icall_threadobj_abort(Il2CppObject* self);
+void icall_threadobj_abort_reason(Il2CppObject* self, Il2CppObject* reason);
+void icall_threadobj_suspend(Il2CppObject* self);
+void icall_threadobj_resume(Il2CppObject* self);
+void icall_threadobj_reset_abort();
+Il2CppObject* icall_threadobj_get_compressed_stack(Il2CppObject* self);
+void icall_threadobj_set_compressed_stack(Il2CppObject* self, Il2CppObject* stack);
+Il2CppObject* icall_threadobj_get_execution_context(Il2CppObject* self);
+Il2CppObject* icall_thread_current_context();
+Il2CppObject* icall_thread_get_current_principal();
+void icall_thread_set_current_principal(Il2CppObject* value);
+Il2CppObject* icall_thread_default_principal();
+//------------------------------------------------------------------------------
+// thread136: the Thread local-data-slot surface (6 unmapped members).
+//
+// net48 contract measured on .NET Framework 4.8 (c135 t2):
+//   * AllocateDataSlot() returns a NEW slot each call (distinct identity).
+//   * AllocateNamedDataSlot(name) registers a named slot and throws
+//     ArgumentException ("An item with the same key has already been
+//     added.") when the name was already allocated.
+//   * GetNamedDataSlot(name) returns the SAME slot object for the same name
+//     (reference-equal across calls) and CREATES it on first use.
+//   * GetNamedDataSlot(null) / FreeNamedDataSlot(null) throw
+//     ArgumentNullException("key"). An EMPTY name is a legal key.
+//   * FreeNamedDataSlot drops the name (a missing name is a silent no-op).
+//   * GetData(slot) answers null for a slot never written ON THIS THREAD;
+//     SetData stores per-thread; GetData(null)/SetData(null, v) throw
+//     ArgumentException("The specified slot number is out of range.")
+//   * Slots are INDEPENDENT: writing two slots keeps both values.
+//
+// MODEL: the slot object carries a process-wide monotonic index; the values
+// live in a per-thread table keyed by that index. A slot object is a plain
+// object instance (there is no LocalDataStoreSlot descriptor requirement --
+// the probes only test identity and per-thread visibility).
+Il2CppObject* icall_thread_allocate_data_slot();
+Il2CppObject* icall_thread_allocate_named_data_slot(Il2CppObject* name);
+Il2CppObject* icall_thread_get_named_data_slot(Il2CppObject* name);
+void icall_thread_free_named_data_slot(Il2CppObject* name);
+Il2CppObject* icall_thread_get_data(Il2CppObject* slot);
+void icall_thread_set_data(Il2CppObject* slot, Il2CppObject* value);
 
 }} // namespace il2cpp::runtime

@@ -1,5 +1,6 @@
 #include "listobj.h"
 #include "listi4.h"   // il2cpp_list_i4_class (List<int> ctor-source identity)
+#include "readonlycollection.h" // AsReadOnly -> the List-wrapping view
 #include "arraysort.h" // il2cpp_array_sort_icomparer (List.Sort default comparer)
 #include "il2cpp_exception_ext.h"
 #include "il2cpp_runtime.h"
@@ -57,6 +58,30 @@ void ThrowIns(int32_t i,int32_t cnt){ if(i<0||i>cnt) il2cpp_throw_argument_out_o
 Il2CppClass* il2cpp_list_obj_class(){ EnsureRegistered(); return &g_listObjClass; }
 Il2CppObject* il2cpp_list_obj_create(){ EnsureRegistered(); Il2CppObject* s=il2cpp_object_new(&g_listObjClass); RootScope rs; rs.Add(reinterpret_cast<void**>(&s)); Il2CppArray* a=AllocItems(kMinItems); Il2CppListObj* l=AsList(s); l->items=a; il2cpp_write_barrier(reinterpret_cast<void**>(&l->items), reinterpret_cast<Il2CppObject*>(a)); l->count=0; return s; }
 Il2CppObject* il2cpp_list_obj_create_with_capacity(int32_t cap){ if(cap<0) il2cpp_throw_argument_out_of_range_exception("capacity",kNonNegativeMessage); EnsureRegistered(); Il2CppObject* s=il2cpp_object_new(&g_listObjClass); RootScope rs; rs.Add(reinterpret_cast<void**>(&s)); int32_t n=cap>0?cap:kMinItems; Il2CppArray* a=AllocItems(n); Il2CppListObj* l=AsList(s); l->items=a; il2cpp_write_barrier(reinterpret_cast<void**>(&l->items), reinterpret_cast<Il2CppObject*>(a)); l->count=0; return s; }
+
+// TrimExcess -- the listobj-domain twin of il2cpp_list_i4_trim_excess (net48
+// count * 10 < capacity * 9 -> Capacity = count). The fresh array is a
+// REFERENCE array, so every copied slot goes through the write barrier.
+void il2cpp_list_obj_trim_excess(Il2CppObject* self){
+    ThrowIfNull(self);
+    RootScope rs; rs.Add(reinterpret_cast<void**>(&self));
+    Il2CppListObj* l=AsList(self);
+    const int32_t count=l->count;
+    const int32_t capacity=l->items?l->items->length:0;
+    if(capacity==0||count*10>=capacity*9||count==capacity) return;
+    Il2CppArray* fresh=AllocItems(count);
+    l=AsList(self);
+    if(count>0&&l->items){ Il2CppObject** src=Slots(l); Il2CppObject** dst=reinterpret_cast<Il2CppObject**>(fresh->data); for(int32_t i=0;i<count;++i){ dst[i]=src[i]; il2cpp_write_barrier(reinterpret_cast<void**>(&dst[i]), dst[i]); } }
+    il2cpp_write_barrier(reinterpret_cast<void**>(&l->items), reinterpret_cast<Il2CppObject*>(fresh));
+    l->items=fresh;
+}
+
+// AsReadOnly -- wrap the List object itself in a ReadOnlyCollection view (see
+// readonlycollection.h: the carrier holds the list, not a snapshot array).
+Il2CppObject* il2cpp_list_obj_as_readonly(Il2CppObject* self){
+    ThrowIfNull(self);
+    return il2cpp_readonlycollection_create_list(self);
+}
 
 //------------------------------------------------------------------------------
 // List<T>(int capacity) / List<T>(IEnumerable<T>) -- the SELF-MUTATING ctor
@@ -2467,6 +2492,43 @@ int32_t il2cpp_list_obj_binary_search_struct_ex(Il2CppObject* self, const void* 
             hi = mid - 1;
     }
     return ~lo;
+}
+
+} // namespace il2cpp
+
+//------------------------------------------------------------------------------
+// ConvertAll<TOutput>(Converter<T,TOutput>) -- a NEW list whose element i is
+// converter(element i). Only the reference result family is wired (kind 1):
+// the converter's managed reference is stored directly. The boxed-value result
+// families would need a per-family result constructor the caller does not
+// name here, so they stay unsupported rather than silently mis-storing.
+//------------------------------------------------------------------------------
+namespace il2cpp {
+
+Il2CppObject* il2cpp_list_obj_convert_all(Il2CppObject* self, Il2CppObject* converter, int32_t kind)
+{
+    ThrowIfNull(self);
+    Il2CppDelegate* d = LrRequireCallback(converter, "converter");
+    LrRoots roots;
+    roots.Add(reinterpret_cast<void**>(&self));
+    roots.Add(reinterpret_cast<void**>(&d));
+    const int32_t n = AsList(self)->count;
+    if (kind != kLrRef)
+    {
+        il2cpp_throw_not_supported_exception(
+            "ConvertAll: unsupported result element family.");
+    }
+    Il2CppObject* result = il2cpp_list_obj_create_with_capacity(n);
+    roots.Add(reinterpret_cast<void**>(&result));
+    for (int32_t i = 0; i < n; ++i)
+    {
+        Il2CppObject* src = Slots(AsList(self))[i];
+        Il2CppObject* r = d->target != nullptr
+            ? reinterpret_cast<Il2CppObject* (*)(Il2CppObject*, Il2CppObject*)>(d->methodPtr)(d->target, src)
+            : reinterpret_cast<Il2CppObject* (*)(Il2CppObject*)>(d->methodPtr)(src);
+        il2cpp_list_obj_add(result, r);
+    }
+    return result;
 }
 
 } // namespace il2cpp

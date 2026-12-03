@@ -179,10 +179,18 @@ public static partial class MethodRefResolver
                 // timeout expires, returning bool (icall_threadobj_join_timeout,
                 // threadobj.h/cpp: -1 = infinite, 0 = single probe, < -1 throws
                 // ArgumentOutOfRangeException). The int32 arg rides the M-stage
-                // int32 slot -- no cast needed. Join(TimeSpan) stays unwired
-                // (falls to the generated-name path, like the pre-M6 convention).
+                // int32 slot -- no cast needed. Join(TimeSpan) rides the SAME
+                // runtime entry family: icall_threadobj_join_timespan (declared
+                // in threadobj.h, defined in threadobj.cpp) converts ticks to
+                // milliseconds and delegates to join_timeout, so Timeout.Infinite
+                // (-10000 ticks) waits forever and an out-of-int32 range throws
+                // ArgumentOutOfRangeException -- the net48 contract.
                 if (count == 1 && ps[0] == 0x08)
                     return I("il2cpp::runtime::icall_threadobj_join_timeout", 1, true, false, true);
+                // TimeSpan (VALUETYPE 0x11) rides the Il2CppTimeSpan carrier.
+                if (count == 1 && ps[0] == 0x11)
+                    return I("il2cpp::runtime::icall_threadobj_join_timespan", 1, true, false, true,
+                        new[] { "", "ts" });
                 return null;
             case "get_IsAlive":
                 if (count == 0)
@@ -243,6 +251,20 @@ public static partial class MethodRefResolver
                 if (count == 0)
                     return I("il2cpp::runtime::icall_threadobj_get_apartment_state_native", 0, true, false, true);
                 return null;
+            // Thread.ApartmentState (deprecated property) -- net48 declares
+            // BOTH get_ApartmentState/set_ApartmentState AND the Get/Set/Try
+            // methods; csc emits the METHOD names for `t.ApartmentState`
+            // (the property is [Obsolete] and the accessor names are never
+            // the IL shape), so these accessor names are the metadata-only
+            // forms the probe reports. Same runtime entries as the methods.
+            case "get_ApartmentState":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_threadobj_get_apartment_state_native", 0, true, false, true);
+                return null;
+            case "set_ApartmentState":
+                if (count == 1 && (ps[0] == 0x08 || ps[0] == 0x11))
+                    return I("il2cpp::runtime::icall_threadobj_set_apartment_state_public", 1, false, false, true, new[] { "", "i" });
+                return null;
             case "TrySetApartmentState":
                 if (count == 1 && (ps[0] == 0x08 || ps[0] == 0x11))
                     return I("il2cpp::runtime::icall_threadobj_set_apartment_state_native", 1, true, false, true, new[] { "", "i" });
@@ -260,6 +282,28 @@ public static partial class MethodRefResolver
             case "GetApartmentStateNative": return I("il2cpp::runtime::icall_threadobj_get_apartment_state_native", 0, true, false, true);
             case "SetApartmentStateNative": return I("il2cpp::runtime::icall_threadobj_set_apartment_state_native", 1, true, false, true, new[] { "", "i" });
             case "Interrupt": return I("il2cpp::runtime::icall_threadobj_interrupt", 0, false, false, true);
+            // Thread.GetHashCode -- net48 (RuntimeThread) answers the
+            // ManagedThreadId (measured: main 1/1, workers 3/3,4/4; the
+            // managedId allocator starts at 3 in this runtime, matching
+            // net48's first-worker id). diffthread004 pins the raw ids
+            // byte-exact, so the mapping is the managedId read.
+            case "GetHashCode":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_threadobj_get_managed_thread_id", 0, true, false, true);
+                return null;
+            // Thread.GetDomain()/GetDomainID() -- static. net48: GetDomain()
+            // IS AppDomain.CurrentDomain (reference-equal) and GetDomainID()
+            // is that domain's Id (1). The appdomain.cpp singleton + the
+            // default-domain id constant answer both.
+            case "GetDomain":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_appdomain_get_current_domain", 0, true, true, false,
+                        returnTypeName: "System.AppDomain");
+                return null;
+            case "GetDomainID":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_appdomain_get_id", 0, true, false, false);
+                return null;
             case "get_OptimalMaxSpinWaitsPerSpinIteration": return I("il2cpp::runtime::icall_threadobj_get_optimal_max_spin_waits", 0, true, false, true);
             // P6: Thread legacy stubs (.NET Framework 4.8 AppDomain/context/abort).
             case "SetAppDomainStack": return I("il2cpp::runtime::icall_threadobj_set_app_domain_stack", 1, false, false, true, new[] { "", "i" });
@@ -269,6 +313,114 @@ public static partial class MethodRefResolver
             case "InternalCrossContextCallback": return I("il2cpp::runtime::icall_threadobj_internal_cross_context_callback", 2, true, false, false, new[] { "i", "" });
             case "SetAbortReason": return I("il2cpp::runtime::icall_threadobj_set_abort_reason", 1, false, false, true);
             case "GetAbortReason": return I("il2cpp::runtime::icall_threadobj_get_abort_reason", 0, true, false, true);
+            // ---- thread135: the core-publicapi unmapped Thread surface ----
+            // net48 contract measured on .NET Framework 4.8 (c135 t1-t6); see
+            // threadobj.h / cultureinfo.h for the per-member table.
+            //
+            // CULTURE / PRINCIPAL exist in BOTH shapes: Thread.CurrentThread.X
+            // (instance, no HAS_THIS difference in the blob) and the static
+            // shortcut Thread.X. The icall takes no receiver either way, so the
+            // instance form DROPS the receiver (casts[0] == "drop").
+            case "Abort":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_threadobj_abort", 0, false, false, true);
+                if (count == 1 && ps[0] == 0x1C)
+                    return I("il2cpp::runtime::icall_threadobj_abort_reason", 1, false, false, true,
+                        new[] { "" });
+                return null;
+            case "Suspend":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_threadobj_suspend", 0, false, false, true);
+                return null;
+            case "Resume":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_threadobj_resume", 0, false, false, true);
+                return null;
+            case "ResetAbort":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_threadobj_reset_abort", 0, false, false, false);
+                return null;
+            case "GetCompressedStack":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_threadobj_get_compressed_stack", 0, true, true, true);
+                return null;
+            case "SetCompressedStack":
+                if (count == 1)
+                    return I("il2cpp::runtime::icall_threadobj_set_compressed_stack", 1, false, false, true);
+                return null;
+            case "get_ExecutionContext":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_threadobj_get_execution_context", 0, true, true, true,
+                        returnTypeName: "System.Threading.ExecutionContext");
+                return null;
+            case "get_CurrentContext":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_thread_current_context", 0, true, false, false,
+                        returnTypeName: "System.Runtime.Remoting.Contexts.Context");
+                return null;
+            case "get_CurrentPrincipal":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_thread_get_current_principal", 0, true, false, false,
+                        returnTypeName: "System.Security.Principal.IPrincipal");
+                return null;
+            case "set_CurrentPrincipal":
+                if (count == 1)
+                    return I("il2cpp::runtime::icall_thread_set_current_principal", 1, false, false, false,
+                        new[] { "" });
+                return null;
+            case "get_CurrentCulture":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_thread_get_current_culture", 0, true, true, true,
+                        returnTypeName: "System.Globalization.CultureInfo");
+                return null;
+            case "get_CurrentUICulture":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_thread_get_current_ui_culture", 0, true, true, true,
+                        returnTypeName: "System.Globalization.CultureInfo");
+                return null;
+            case "set_CurrentCulture":
+                if (count == 1)
+                    return I("il2cpp::runtime::icall_thread_set_current_culture", 1, false, false, true,
+                        new[] { "" });
+                return null;
+            case "set_CurrentUICulture":
+                if (count == 1)
+                    return I("il2cpp::runtime::icall_thread_set_current_ui_culture", 1, false, false, true,
+                        new[] { "" });
+                return null;
+            // ---- thread136: the local-data-slot surface ----
+            // net48 contract measured on .NET Framework 4.8 (c135 t2); see
+            // threadobj.h for the per-member table.
+            case "AllocateDataSlot":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_thread_allocate_data_slot", 0, true, true, false,
+                        returnTypeName: "System.LocalDataStoreSlot");
+                return null;
+            case "AllocateNamedDataSlot":
+                if (count == 1)
+                    return I("il2cpp::runtime::icall_thread_allocate_named_data_slot", 1, true, true, false,
+                        new[] { "" }, returnTypeName: "System.LocalDataStoreSlot");
+                return null;
+            case "GetNamedDataSlot":
+                if (count == 1)
+                    return I("il2cpp::runtime::icall_thread_get_named_data_slot", 1, true, true, false,
+                        new[] { "" }, returnTypeName: "System.LocalDataStoreSlot");
+                return null;
+            case "FreeNamedDataSlot":
+                if (count == 1)
+                    return I("il2cpp::runtime::icall_thread_free_named_data_slot", 1, false, false, false,
+                        new[] { "" });
+                return null;
+            case "GetData":
+                if (count == 1)
+                    return I("il2cpp::runtime::icall_thread_get_data", 1, true, true, false,
+                        new[] { "" });
+                return null;
+            case "SetData":
+                if (count == 2)
+                    return I("il2cpp::runtime::icall_thread_set_data", 2, false, false, false,
+                        new[] { "", "" });
+                return null;
             case "ClearAbortReason": return I("il2cpp::runtime::icall_threadobj_clear_abort_reason", 0, false, false, true);
             // P6: remaining Thread internal methods.
             case "WaitHelper": return I("il2cpp::runtime::icall_synchronization_context_wait_helper", 1, false, false, false, new[] { "i" });
@@ -328,15 +480,17 @@ public static partial class MethodRefResolver
                     "LOUD whitelist (corelib-p0 gap): Thread.StartInternal takes the CoreLib-internal ThreadHandle " +
                     "wrapper struct (no C++ value model); the public Start surface is mapped instead -- see " +
                     "docs/audit/b5-gaps.md");
-            default: return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no Thread surface): {owner}::{name} -- " +
+                "the AOT synchronous-completion model has no Thread icall beyond " +
+                "Sleep/SpinWait/Yield/BeginCriticalRegion/EndCriticalRegion/MemoryBarrier/" +
+                "VolatileRead/VolatileWrite/GetIsThreadPoolThread/DisableComObjectEagerCleanup/" +
+                "BeginThreadAffinity/EndThreadAffinity/GetCurrentProcessorNumber/.ctor/Start " +
+                "[Reference Source threading_thread.cs]");
         }
     }
 
-    // VolatileRead dispatch by SLOT WIDTH. The managed type only decides the
-    // width: bool/sbyte/byte share i1, char/short/ushort share i2, int/uint/
-    // single share i4, long/ulong/double share i8, IntPtr/UIntPtr share ip,
-    // and every reference encoding shares the obj slot. ResultKind names the
-    // C++ return type; "f"/"d" make the i4/i8 slot answers a float/double.
+    // VolatileRead dispatch by SLOT WIDTH.
     private static ResolvedMethod? VolatileReadArm(byte elem)
     {
         return elem switch

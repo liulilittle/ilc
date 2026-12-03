@@ -59,6 +59,11 @@ public static partial class MethodRefResolver
             case "CopyTo":
                 return I("il2cpp::il2cpp_readonlycollection_copy_to", 2, false, false, true,
                     new[] { "", "", "i" });
+            case ".ctor":
+                // .ctor(IList<T>): single param -> il2cpp_readonlycollection_create_list
+                return count == 1
+                    ? I("il2cpp::il2cpp_readonlycollection_create_list", 1, false, false, true, new[] { "", "" })
+                    : null;
             case "GetEnumerator":
                 return I("il2cpp::il2cpp_readonlycollection_get_enumerator", 0, true, true, true,
                     returnTypeName: "System.Collections.IEnumerator");

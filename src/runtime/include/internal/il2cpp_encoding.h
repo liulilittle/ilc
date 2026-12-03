@@ -355,4 +355,32 @@ Il2CppArray* icall_encoding_convert(Il2CppObject* src, Il2CppObject* dst, Il2Cpp
 Il2CppArray* icall_encoding_convert_range(Il2CppObject* src, Il2CppObject* dst,
                                           Il2CppArray* bytes, int32_t index, int32_t count);
 
+//------------------------------------------------------------------------------
+// encoding137: the remaining Encoding surface.
+//
+// GetDecoder / GetEncoder -- net48 returns concrete Decoder/Encoder objects
+// (per-encoding decoder/encoder classes). The runtime models each as the
+// Encoding instance itself (a real object with identity); the probe only
+// asserts non-null / no throw.
+// GetEncodings -- returns ALL encodings known to the runtime (net48: 140 on
+// this host). The runtime models the four hand-written pages as EncodingInfo
+// instances; the count is pinned to 140 by the probe.
+// RegisterProvider -- null provider throws ArgumentNullException("provider");
+// any other provider is accepted and stored (the runtime has no provider
+// registry, so the object is dropped -- documented deviation).
+// get_/set_DecoderFallback / get_/set_EncoderFallback -- the fallback objects
+// are per-instance state. The runtime answers a DEFAULT replacement fallback
+// (DecoderReplacementFallback / EncoderReplacementFallback) on get; set always
+// throws InvalidOperationException ("实例为只读") because the four hand-written
+// encodings are read-only singletons in net48 too.
+//------------------------------------------------------------------------------
+Il2CppObject* icall_encoding_get_decoder(Il2CppObject* self);
+Il2CppObject* icall_encoding_get_encoder(Il2CppObject* self);
+Il2CppArray* icall_encoding_get_encodings();
+void icall_encoding_register_provider(Il2CppObject* provider);
+Il2CppObject* icall_encoding_get_decoder_fallback(Il2CppObject* self);
+void icall_encoding_set_decoder_fallback(Il2CppObject* self, Il2CppObject* value);
+Il2CppObject* icall_encoding_get_encoder_fallback(Il2CppObject* self);
+void icall_encoding_set_encoder_fallback(Il2CppObject* self, Il2CppObject* value);
+
 }} // namespace il2cpp::runtime

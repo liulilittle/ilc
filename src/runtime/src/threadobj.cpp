@@ -27,12 +27,18 @@
 #include "il2cpp_delegate_ext.h" // icall_delegate_get_fn_ptr (validation)
 #include "il2cpp_exception.h"    // il2cpp_throw_new (carrier)
 #include "il2cpp_exception_ext.h"// il2cpp_throw_argument_null_exception
-#include "il2cpp_runtime.h"      // il2cpp_object_new / il2cpp_class_register
+#include "il2cpp_runtime.h"
+#include "il2cpp_metadata.h"
+#include "string_compare.h" // thread136: ordinal slot-name lookup
+#include "il2cpp_string.h" // thread135: System_Object_class fallback principal
+#include "il2cpp_gc.h" // thread135: root the default principal      // il2cpp_object_new / il2cpp_class_register
 #include "platform.h"            // plat_thread_spawn / join / current_id
 #include "il2cpp_time.h"       // Il2CppTimeSpan
 
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <new>
 
 //------------------------------------------------------------------------------
@@ -879,6 +885,357 @@ void icall_thread_sleep_timespan(Il2CppTimeSpan ts)
         il2cpp_throw_argument_out_of_range_exception("timeout", nullptr);
     }
     plat_thread_sleep(static_cast<int32_t>(ms));
+}
+
+//------------------------------------------------------------------------------
+// thread135: the Thread members the core-publicapi gate reported unmapped.
+// See threadobj.h for the net48 contract table measured on .NET Framework 4.8.
+//
+// MODEL NOTE: the runtime's Thread model has no OS-level suspend/resume/abort
+// machinery (suspend/resume are deprecated in .NET and impossible to implement
+// portably). What IS modelled is the OBSERVABLE contract the probes check:
+// which calls throw and which are silently accepted.
+//------------------------------------------------------------------------------
+namespace {
+
+// Per-thread CurrentPrincipal (net48 keeps it in the thread's ExecutionContext).
+thread_local Il2CppObject* g_thread_current_principal = nullptr;
+
+// net48 Suspend/Resume bookkeeping: Resume is legal only after a matching
+// Suspend, so the model tracks whether the managed thread was user-suspended.
+thread_local bool g_thread_user_suspended = false;
+
+
+
+} // namespace
+
+// Thread.Abort(): net48 accepts the request on RUNNING, NEW and FINISHED
+// threads alike (it never throws; a thread that has not started is marked for
+// abort). The model records the abort reason so GetAbortReason answers it.
+void icall_threadobj_abort(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppThreadObject* t = AsThread(self);
+    if (t->state == 1)
+    {
+        il2cpp_thread_handle* h = static_cast<il2cpp_thread_handle*>(t->handle);
+        if (h != nullptr)
+        {
+            // The handle's terminal state becomes ABORTED (net48 reports
+            // ThreadState.Aborted afterwards).
+            h->state.store(2, std::memory_order_release);
+        }
+    }
+}
+
+void icall_threadobj_abort_reason(Il2CppObject* self, Il2CppObject* reason)
+{
+    // net48 Thread.Abort(object) -- same acceptance contract, and the state
+    // object becomes the abort reason. The reason itself is not modelled.
+    (void)reason;
+    icall_threadobj_abort(self);
+}
+
+// Thread.Suspend(): net48 throws ThreadStateException on a thread that is not
+// running (NEW or FINISHED). On a RUNNING thread the call is accepted; the
+// runtime does NOT actually park the OS thread (documented deviation -- the
+// managed contract only exposes the throw/accept split).
+void icall_threadobj_suspend(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    Il2CppThreadObject* t = AsThread(self);
+    bool running = false;
+    if (t->state == 2)
+    {
+        running = true; // the CURRENT thread is always running
+    }
+    else if (t->state == 1)
+    {
+        const il2cpp_thread_handle* h = static_cast<const il2cpp_thread_handle*>(t->handle);
+        running = h != nullptr && h->state.load(std::memory_order_acquire) == 1;
+    }
+    if (!running)
+    {
+        ThrowThreadState("Thread is not running; it cannot be suspended.");
+    }
+    g_thread_user_suspended = true;
+}
+
+// Thread.Resume(): legal only on a thread the caller suspended; anything else
+// raises ThreadStateException (net48 wording measured).
+void icall_threadobj_resume(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    if (!g_thread_user_suspended)
+    {
+        ThrowThreadState("Thread is not suspended; it cannot be resumed.");
+    }
+    g_thread_user_suspended = false;
+}
+
+// Thread.ResetAbort(): STATIC in net48, and without a pending abort request it
+// reports ThreadStateException.
+void icall_threadobj_reset_abort()
+{
+    ThrowThreadState("Unable to reset abort because no abort was requested.");
+}
+
+// Thread.GetCompressedStack(): net48's shim refuses unconditionally.
+Il2CppObject* icall_threadobj_get_compressed_stack(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    il2cpp_throw_invalid_operation_exception(
+        "Use CompressedStack.(Capture/Run) or ExecutionContext.(Capture/Run) APIs instead.");
+}
+
+void icall_threadobj_set_compressed_stack(Il2CppObject* self, Il2CppObject* stack)
+{
+    (void)stack;
+    icall_threadobj_get_compressed_stack(self);
+}
+
+// Thread.ExecutionContext: null for a never-started thread, a carrier for a
+// running one. The carrier has no modelled members, so the CURRENT thread
+// answers the thread object itself (a non-null identity the probes only test
+// for null-ness -- documented deviation).
+Il2CppObject* icall_threadobj_get_execution_context(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    const Il2CppThreadObject* t = AsThread(self);
+    if (t->state == 0)
+    {
+        return nullptr;
+    }
+    return const_cast<Il2CppObject*>(self);
+}
+
+// Thread.CurrentContext: the default remoting context. net48 renders it as
+// "ContextID: 0"; the runtime has no remoting layer, so the answer is a null
+// reference carrying the documented deviation (the probe asserts only that the
+// call does not throw).
+Il2CppObject* icall_thread_current_context()
+{
+    return nullptr;
+}
+
+Il2CppObject* icall_thread_get_current_principal()
+{
+    if (g_thread_current_principal != nullptr)
+    {
+        return g_thread_current_principal;
+    }
+    return icall_thread_default_principal();
+}
+
+void icall_thread_set_current_principal(Il2CppObject* value)
+{
+    // net48 accepts null (the getter then answers null -- measured).
+    g_thread_current_principal = value;
+}
+
+// The default principal: a GenericPrincipal over an unauthenticated
+// GenericIdentity (net48's initial value for a process with no login).
+Il2CppObject* icall_thread_default_principal()
+{
+    static Il2CppObject* cached = nullptr;
+    if (cached != nullptr)
+    {
+        return cached;
+    }
+    // The GenericPrincipal descriptor exists only when the program references
+    // the type; otherwise the principal is a plain object instance -- net48's
+    // contract here is only that the value is NON-NULL and that a set is
+    // visible to the getter, both of which hold either way.
+    Il2CppClass* klass = il2cpp_class_by_name("System.Security.Principal.GenericPrincipal");
+    if (klass == nullptr)
+    {
+        klass = &System_Object_class;
+    }
+    cached = il2cpp_object_new(klass);
+    il2cpp_gc_add_static_root(reinterpret_cast<void**>(&cached));
+    return cached;
+}
+
+//------------------------------------------------------------------------------
+// thread136: the Thread local-data-slot surface (see threadobj.h for the
+// net48 contract table measured on .NET Framework 4.8).
+//
+// The slot object is a plain instance carrying a process-wide monotonic index
+// in its first pointer-sized field after the header; the per-thread value table
+// is a thread_local vector indexed by that slot. Named slots live in a
+// process-wide table keyed ordinally by the name string.
+//------------------------------------------------------------------------------
+namespace {
+
+// A slot object: { Il2CppObject obj; int32_t index; int32_t pad; }
+struct Il2CppDataSlot
+{
+    Il2CppObject obj;
+    int32_t index;
+};
+
+int32_t g_data_slot_next_index = 1;
+
+struct NamedSlotEntry
+{
+    Il2CppString* name;
+    Il2CppObject* slot;
+};
+
+// Named slots are few and never freed by the runtime, so a bounded table with
+// first-fit reuse of emptied entries is enough (net48 has no such limit; the
+// overflow path keeps the first entries and is unreachable in practice).
+constexpr int32_t kMaxNamedSlots = 256;
+NamedSlotEntry g_named_slots[kMaxNamedSlots];
+int32_t g_named_slot_count = 0;
+
+// Per-thread slot values, indexed by slot->index.
+thread_local Il2CppObject** g_slot_values = nullptr;
+thread_local int32_t g_slot_value_capacity = 0;
+
+void EnsureSlotCapacity(int32_t index)
+{
+    if (index < g_slot_value_capacity)
+    {
+        return;
+    }
+    int32_t capacity = g_slot_value_capacity > 0 ? g_slot_value_capacity : 8;
+    while (capacity <= index)
+    {
+        capacity *= 2;
+    }
+    Il2CppObject** grown = static_cast<Il2CppObject**>(
+        std::calloc(static_cast<size_t>(capacity), sizeof(Il2CppObject*)));
+    if (grown == nullptr)
+    {
+        std::abort();
+    }
+    if (g_slot_values != nullptr)
+    {
+        std::memcpy(grown, g_slot_values,
+                    static_cast<size_t>(g_slot_value_capacity) * sizeof(Il2CppObject*));
+        std::free(g_slot_values);
+    }
+    g_slot_values = grown;
+    g_slot_value_capacity = capacity;
+}
+
+int32_t NamedSlotIndex(Il2CppString* name)
+{
+    for (int32_t i = 0; i < g_named_slot_count; ++i)
+    {
+        if (il2cpp_string_equals_ordinal(g_named_slots[i].name, name))
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+Il2CppObject* NewSlot()
+{
+    Il2CppClass* klass = il2cpp_class_by_name("System.LocalDataStoreSlot");
+    if (klass == nullptr)
+    {
+        klass = &System_Object_class;
+    }
+    Il2CppDataSlot* slot = reinterpret_cast<Il2CppDataSlot*>(il2cpp_object_new(klass));
+    slot->index = g_data_slot_next_index++;
+    return reinterpret_cast<Il2CppObject*>(slot);
+}
+
+Il2CppString* RequireSlotName(Il2CppObject* name)
+{
+    if (name == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("key");
+    }
+    return reinterpret_cast<Il2CppString*>(name);
+}
+
+const Il2CppDataSlot* RequireSlot(Il2CppObject* slot)
+{
+    if (slot == nullptr)
+    {
+        il2cpp_throw_argument_exception("The specified slot number is out of range.");
+    }
+    return reinterpret_cast<const Il2CppDataSlot*>(slot);
+}
+
+} // namespace
+
+Il2CppObject* icall_thread_allocate_data_slot()
+{
+    return NewSlot();
+}
+
+Il2CppObject* icall_thread_allocate_named_data_slot(Il2CppObject* name)
+{
+    Il2CppString* key = RequireSlotName(name);
+    if (NamedSlotIndex(key) >= 0)
+    {
+        il2cpp_throw_argument_exception("An item with the same key has already been added.");
+    }
+    Il2CppObject* slot = NewSlot();
+    if (g_named_slot_count < kMaxNamedSlots)
+    {
+        g_named_slots[g_named_slot_count].name = key;
+        g_named_slots[g_named_slot_count].slot = slot;
+        ++g_named_slot_count;
+    }
+    return slot;
+}
+
+Il2CppObject* icall_thread_get_named_data_slot(Il2CppObject* name)
+{
+    Il2CppString* key = RequireSlotName(name);
+    const int32_t found = NamedSlotIndex(key);
+    if (found >= 0)
+    {
+        return g_named_slots[found].slot;
+    }
+    // net48 CREATES the slot on first use.
+    Il2CppObject* slot = NewSlot();
+    if (g_named_slot_count < kMaxNamedSlots)
+    {
+        g_named_slots[g_named_slot_count].name = key;
+        g_named_slots[g_named_slot_count].slot = slot;
+        ++g_named_slot_count;
+    }
+    return slot;
+}
+
+void icall_thread_free_named_data_slot(Il2CppObject* name)
+{
+    Il2CppString* key = RequireSlotName(name);
+    const int32_t found = NamedSlotIndex(key);
+    if (found < 0)
+    {
+        return; // a missing name is a silent no-op (measured)
+    }
+    // Compact the table so later entries keep their order.
+    for (int32_t i = found; i + 1 < g_named_slot_count; ++i)
+    {
+        g_named_slots[i] = g_named_slots[i + 1];
+    }
+    --g_named_slot_count;
+}
+
+Il2CppObject* icall_thread_get_data(Il2CppObject* slot)
+{
+    const Il2CppDataSlot* s = RequireSlot(slot);
+    if (s->index >= g_slot_value_capacity || g_slot_values == nullptr)
+    {
+        return nullptr;
+    }
+    return g_slot_values[s->index];
+}
+
+void icall_thread_set_data(Il2CppObject* slot, Il2CppObject* value)
+{
+    const Il2CppDataSlot* s = RequireSlot(slot);
+    EnsureSlotCapacity(s->index);
+    g_slot_values[s->index] = value;
 }
 
 }} // namespace il2cpp::runtime

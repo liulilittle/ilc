@@ -4557,7 +4557,8 @@ Il2CppObject* il2cpp_linq_to_lookup(Il2CppArray* src, Il2CppObject* keySel,
         return nullptr;
     }
     if (keyKind != kGenKind_Int32 && keyKind != kGenKind_Int64
-        && keyKind != kGenKind_String && keyKind != kGenKind_DateTime)
+        && keyKind != kGenKind_Double && keyKind != kGenKind_String
+        && keyKind != kGenKind_DateTime)
     {
         il2cpp_throw_not_supported_exception(
             "Enumerable.ToLookup: this TKey family has no lookup key kind "

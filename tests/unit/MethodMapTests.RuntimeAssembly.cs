@@ -43,22 +43,26 @@ public class MethodMapRuntimeAssemblyTests
     }
 
     [Fact]
-    public void Resolve_RuntimeAssembly_LoadModule_WrongArgCount_FallsBackToGenerated()
+    public void Resolve_RuntimeAssembly_LoadModule_WrongArgCount_IsLoudWhitelist()
     {
         // When arg count doesn't match the QCall shape (7), TryMapRuntimeAssembly
-        // returns null and the resolver falls back to the generated-name path
-        // (IsFictionalBclFallback=true) -- not a null result.
-        var m = ResolveMember(Synthesize("LoadModule", SigVoid(4)), "LoadModule");
-        Assert.NotNull(m);
-        Assert.True(m.IsFictionalBclFallback);
+        // returns null -- and System.Reflection.RuntimeAssembly is an internal
+        // ICALL/QCall owner, so the miss is LOUD (no phantom generated symbol).
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("LoadModule", SigVoid(4)), "LoadModule"));
+
+        Assert.Contains("System.Reflection.RuntimeAssembly::LoadModule", ex.Message);
+        Assert.Contains("not wired in M5", ex.Message);
     }
 
     [Fact]
-    public void Resolve_RuntimeAssembly_GetVersion_WrongArgCount_FallsBackToGenerated()
+    public void Resolve_RuntimeAssembly_GetVersion_WrongArgCount_IsLoudWhitelist()
     {
-        var m = ResolveMember(Synthesize("GetVersion", SigVoid(3)), "GetVersion");
-        Assert.NotNull(m);
-        Assert.True(m.IsFictionalBclFallback);
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("GetVersion", SigVoid(3)), "GetVersion"));
+
+        Assert.Contains("System.Reflection.RuntimeAssembly::GetVersion", ex.Message);
+        Assert.Contains("not wired in M5", ex.Message);
     }
 
     //--------------------------------------------------------------------------

@@ -201,5 +201,24 @@ struct Il2CppCultureNumberInfo
 // (cultureinfo.cpp); an UNKNOWN name falls back to the invariant row, which
 // is the same fallback il2cpp_culture_get_current documents.
 void il2cpp_culture_number_info(Il2CppObject* provider, Il2CppCultureNumberInfo* out);
+//------------------------------------------------------------------------------
+// thread135: the Thread.CurrentCulture / CurrentUICulture surface. net48 keeps
+// the two names PER THREAD (a thread starts with the OS user locale and a set
+// is visible through CultureInfo.CurrentCulture on that thread only). The
+// runtime carries them as two thread_local name strings: the getters answer
+// the stored value (falling back to the OS locale when never set), the setters
+// store the CultureInfo argument's NAME (a CultureInfo is its name string in
+// this runtime -- see MethodMap.CultureInfo) and reject null with
+// ArgumentNullException("value").
+// The receiver is the Thread object (net48 exposes CurrentCulture as an
+// INSTANCE property of Thread); it is unused by the model.
+Il2CppString* icall_thread_get_current_culture(Il2CppObject* self);
+Il2CppString* icall_thread_get_current_ui_culture(Il2CppObject* self);
+void icall_thread_set_current_culture(Il2CppObject* self, Il2CppObject* value);
+void icall_thread_set_current_ui_culture(Il2CppObject* self, Il2CppObject* value);
+
+// The same two names for the CULTURE-READING paths that must observe a set
+// (number/date formatting follows CurrentCulture in net48).
+Il2CppString* il2cpp_culture_current_name();
 
 }} // namespace il2cpp::runtime

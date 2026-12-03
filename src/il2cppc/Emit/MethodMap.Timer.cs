@@ -52,7 +52,38 @@ public static partial class MethodRefResolver
                 // Previously the count==4 shape blindly bound EVERY overload
                 // to the int32 icall (long/uint silent narrowing, TimeSpan a
                 // C0 compile break: cannot convert Il2CppTimeSpan to int32_t).
-                if (count == 4 && ps.Length >= 4)
+                // Timer(TimerCallback callback) -- 1-param ctor: state=null,
+                // dueTimeMs=Timeout.Infinite, periodMs=Timeout.Infinite -> the
+                // same icall_timer_ctor with explicit -1 defaults.
+                if (ps.Length == 1 && ps[0] == 0x12)
+                    return I("il2cpp::runtime::icall_timer_ctor", 1, false, false, true,
+                        new[] { "" }, returnTypeName: "System.Threading.Timer");
+                // Timer(TimerCallback, object state, int dueTimeMs, int periodMs) -- the only wired
+                // ctor (4 explicit params + receiver). The callback delegate
+                // unwraps in the runtime. ReturnTypeName: the newobj receiver
+                // temp tracks as "System.Threading.Timer" so a later
+                // IDisposable::Dispose callvirt (using block) re-resolves
+                // with the receiver hint (the IDisposable arm dispatches on
+                // receiverType/arg0Type).
+                //
+                // nb1 TIM-OVL ps guard: the net48 ctor overloads are
+                // distinguished by the LAST TWO parameter bytes (ps[2] /
+                // ps[3] -- ps[0]=TimerCallback CLASS 0x12, ps[1]=object
+                // 0x1C; ECMA element bytes: I4=0x08, I8=0x0A, U4=0x09,
+                // VALUETYPE=0x11):
+                //   int,int      (0x08,0x08)   -> icall_timer_ctor (int32 ms)
+                //   long,long    (0x0A,0x0A)   -> icall_timer_ctor_64
+                //   uint,uint    (0x09,0x09)   -> icall_timer_ctor_64 (the
+                //                                uint bit pattern rides the
+                //                                int64 slot; MaxValue=-1)
+                //   TimeSpan,..  (0x11,0x11)   -> icall_timer_ctor_ts (raw
+                //                                ticks; runtime /10000 -> ms)
+                // Previously the count==4 shape blindly bound EVERY overload
+                // to the int32 icall (long/uint silent narrowing, TimeSpan a
+                // C0 compile break: cannot convert Il2CppTimeSpan to int32_t).
+                // Timer(TimerCallback, object state, int dueTimeMs, int periodMs)
+                //     -> icall_timer_ctor(self, callback, state, due, period)
+                if (ps.Length >= 4)
                 {
                     if (ps[2] == 0x08 && ps[3] == 0x08)
                         return I("il2cpp::runtime::icall_timer_ctor", 4, false, false, true,
@@ -99,6 +130,13 @@ public static partial class MethodRefResolver
                 if (count == 0)
                     return I("il2cpp::runtime::icall_timer_dispose", 0, false, false, true,
                         new[] { "" });
+                // bool Dispose(WaitHandle notifyObject) -- net48 overload
+                // (Timer.Dispose(WaitHandle)): the wait handle is a
+                // synchronization event; routes to the same stop+join icall
+                // (the WaitHandle arg is consumed as a dropped passthrough).
+                if (count == 1 && ps.Length >= 1 && ps[0] == 0x12)
+                    return I("il2cpp::runtime::icall_timer_dispose", 1, false, false, true,
+                        new[] { "", "drop" });
                 return null;
             default:
                 return null;

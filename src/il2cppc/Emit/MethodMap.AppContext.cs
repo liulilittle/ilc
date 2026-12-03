@@ -83,8 +83,14 @@ public static partial class MethodRefResolver
                 case "GetValueInternalCall":
                     if (count == 2) return I("il2cpp::runtime::icall_compatibility_switch_get_value", 2, true, true, false);
                     return null;
+                case "GetValue":
+                    if (count == 1) return I("il2cpp::runtime::icall_compatibility_switch_get_value", 1, true, true, false);
+                    return null;
                 case "IsEnabledInternalCall":
                     if (count == 2) return I("il2cpp::runtime::icall_compatibility_switch_is_enabled", 2, true, false, false);
+                    return null;
+                case "IsEnabled":
+                    if (count == 1) return I("il2cpp::runtime::icall_compatibility_switch_is_enabled", 1, true, false, false);
                     return null;
                 default:
                     return null;

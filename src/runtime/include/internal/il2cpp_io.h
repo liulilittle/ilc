@@ -114,11 +114,33 @@ int32_t icall_file_append_all_text(Il2CppObject* path, Il2CppObject* contents);
 // partial file, mirroring .NET's ArgumentNullException behavior).
 int32_t icall_file_write_all_lines(Il2CppObject* path, Il2CppObject* lines);
 
+// File.AppendAllLines(path, lines): appends each string element as a UTF-8
+// line terminated with CRLF, creating the file when missing (net48
+// semantics). 0 on success; non-zero on failure (null path,
+// unopenable target, or a null element).
+int32_t icall_file_append_all_lines(Il2CppObject* path, Il2CppObject* lines);
+
+// File.Decrypt(path): no-op in this runtime -- no EFS/ACL model. net48
+// would decrypt an EFS-encrypted file here; this runtime treats it as a
+// silent success (status 0) for any non-null path, mirroring how
+// GetAccessControl/SetAccessControl are LOUD due to no ACL model.
+int32_t icall_file_decrypt(Il2CppObject* path);
+
+// File.Encrypt(path): no-op in this runtime -- no EFS/ACL model. net48
+// would encrypt the file via EFS here; this runtime treats it as a silent
+// success (status 0) for any non-null path.
+int32_t icall_file_encrypt(Il2CppObject* path);
+
 // File.ReadAllLines(path): a managed string[] holding one element per line
 // (line endings stripped; \r\n, \n and \r all split -- net48
 // StreamReader.ReadLine semantics, probed: "a\rb" is two lines). An empty
 // file yields a zero-length array. Null when the file cannot be opened.
 Il2CppObject* icall_file_read_all_lines(Il2CppObject* path);
+
+// File.ReadLines(path): streams lines lazily -- this runtime models it as
+// ReadAllLines (returns the full string[] snapshot). Signature (string) and
+// (string, Encoding) both resolve here; Encoding is dropped (UTF-8 only).
+Il2CppObject* icall_file_read_lines(Il2CppObject* path);
 
 // File.Copy(source, dest): copies the file named by 'source' to 'dest'
 // WITHOUT overwriting an existing 'dest' (net48: a pre-existing destination
@@ -141,6 +163,13 @@ int32_t icall_file_copy_overwrite(Il2CppObject* source, Il2CppObject* dest,
 // on EXDEV). 0 on success, -1 for a null path, non-zero on failure.
 int32_t icall_file_move(Il2CppObject* source, Il2CppObject* dest);
 
+// File.Replace(sourceFile, destinationFile): replaces 'destinationFile' with
+// 'sourceFile' -- net48: copy-overwrite followed by deleting the source (the
+// destination backup that net48 keeps is not modelled). Returns 0 on success,
+// non-zero on any failure (missing source/destination, unopenable path -- the
+// FileNotFoundException analogue). Signature is (string,string) receiver-less.
+int32_t icall_file_replace(Il2CppObject* sourceFile, Il2CppObject* destinationFile);
+
 // File.GetAttributes(path): the FileAttributes mask (net48 returns the
 // Win32 FILE_ATTRIBUTE_* bits: a directory carries Directory=0x10, a plain
 // writable file Archive=0x20, a read-only file ReadOnly=0x1). A missing or
@@ -159,6 +188,23 @@ int32_t icall_file_set_attributes(Il2CppObject* path, int32_t attributes);
 // DateTime.FromFileTime(0) -- net48 does NOT throw here (probed). A null
 // path returns DateTime.MinValue (M3 null-input convention).
 Il2CppDateTime icall_file_get_last_write_time(Il2CppObject* path);
+Il2CppDateTime icall_file_get_last_write_time_utc(Il2CppObject* path);
+// 轮 105: the other two FILETIME slots, each in both flavours. Same contract
+// as GetLastWriteTime (missing path -> 1601-01-01 UTC expressed in the
+// requested flavour; null path -> DateTime.MinValue).
+Il2CppDateTime icall_file_get_creation_time(Il2CppObject* path);
+Il2CppDateTime icall_file_get_creation_time_utc(Il2CppObject* path);
+Il2CppDateTime icall_file_get_last_access_time(Il2CppObject* path);
+Il2CppDateTime icall_file_get_last_access_time_utc(Il2CppObject* path);
+// 轮 105: the setters. The DateTime rides the Il2CppDateTime carrier; the
+// local flavour converts Local->UTC, the Utc flavour uses the value directly.
+// 0 success / 1 failure / -1 null path.
+int32_t icall_file_set_creation_time(Il2CppObject* path, Il2CppDateTime value);
+int32_t icall_file_set_creation_time_utc(Il2CppObject* path, Il2CppDateTime value);
+int32_t icall_file_set_last_access_time(Il2CppObject* path, Il2CppDateTime value);
+int32_t icall_file_set_last_access_time_utc(Il2CppObject* path, Il2CppDateTime value);
+int32_t icall_file_set_last_write_time(Il2CppObject* path, Il2CppDateTime value);
+int32_t icall_file_set_last_write_time_utc(Il2CppObject* path, Il2CppDateTime value);
 
 //------------------------------------------------------------------------------
 // System.IO.Path (Windows semantics; pure string manipulation, never fails).
@@ -194,6 +240,34 @@ Il2CppObject* icall_path_combine_many(Il2CppObject* paths);
 // il2cpp_path_change_extension (pathproc.h): the io surface is the one the
 // generated include chain (il2cpp_io.h) exposes to BCL code.
 Il2CppObject* icall_path_change_extension(Il2CppObject* path, Il2CppObject* extension);
+
+// Path.GetInvalidFileNameChars(): the 41 Windows-invalid file-name code units
+// (net48 probe: 34,60,62,124,0..31,58,42,63,92,47) as a FRESH char[].
+Il2CppArray* icall_path_get_invalid_file_name_chars();
+
+// Path.GetInvalidPathChars(): the 36 Windows-invalid path code units (the
+// same set without ':', '*', '?', '\\', '/') as a FRESH char[].
+Il2CppArray* icall_path_get_invalid_path_chars();
+
+// Path.GetPathRoot(path): the root prefix ("C:\", "\", "\\srv\share") or the
+// empty string for a relative path; a null input yields nullptr and an EMPTY
+// input throws ArgumentException (net48 probe: GetPathRoot("") -> AE).
+Il2CppObject* icall_path_get_path_root(Il2CppObject* path);
+
+// Path.IsPathRooted(path): true when the path carries a root prefix (a drive
+// "C:\", a leading '\' or a UNC "\\srv\share"). A null or empty input is false
+// (net48 probe); a relative "a/b" is false.
+int32_t icall_path_is_path_rooted(Il2CppObject* path);
+
+// Path.GetRandomFileName(): a fresh 12-char random name "aaaaaaaa.aaa"
+// (8 random lower-alphanumeric chars, a dot, 3 more -- net48 probe).
+Il2CppObject* icall_path_get_random_file_name();
+
+// Path.GetTempFileName(): a fresh, ZERO-LENGTH file created under the temp
+// directory (net48 probe: the file EXISTS on return) with a "tmpXXXX.tmp"
+// name; the full path is returned.
+Il2CppObject* icall_path_get_temp_file_name();
+
 
 //------------------------------------------------------------------------------
 // System.IO.Directory.

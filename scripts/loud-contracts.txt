@@ -62,3 +62,20 @@ loud-marshal-hr  # LOUD contract: phantom BCL calls must be rejected at the emit
 # CodeGenerator.MethodCppNameFromToken now rejects it. Separate from
 # loud-marshal-hr because the two take different emitter paths.
 loud-marshal-hr-delegate  # LOUD contract: a delegate bound to an unmapped BCL method must reject, never emit &<phantom>
+
+# --- File ACL surface LOUD anchors (controlled set = scripts/loud-contracts.txt) ---
+# File.GetAccessControl(path) / GetAccessControl(path, AccessControlSections) /
+# SetAccessControl(path, FileSecurity): no ACL model in this runtime, so each
+# must throw NotSupportedException (LOUD whitelist). Registered here (and in
+# sweep-exclude.txt) so difftest runs them and loud-gate verifies rejection.
+file-get-access-control-1  # LOUD contract: File.GetAccessControl(path) must reject, no ACL model
+file-get-access-control-2  # LOUD contract: File.GetAccessControl(path, sections) must reject, no ACL model
+file-set-access-control   # LOUD contract: File.SetAccessControl(path, FileSecurity) must reject, no ACL model
+
+# --- COM interop LOUD anchor (controlled set = scripts/loud-contracts.txt) ---
+# Marshal.GetTypeFromCLSID(Guid): net8 returns a transparent RCW whose runtime type
+# is System.__ComObject; ILC has no RCW/CCW machinery, so the member joins the COM
+# LOUD set in MethodMap.Marshal.cs. Probe pins the documented rejection. Registered
+# here (and in sweep-exclude.txt) so the byte-exact sweep does not count it a
+# permanent FAIL while loud-gate verifies it still throws.
+probe-marshal-clsid  # LOUD contract: Marshal.GetTypeFromCLSID must reject (no RCW machinery), never emit a phantom symbol

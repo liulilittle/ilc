@@ -49,6 +49,7 @@
 
 #include "il2cpp_object.h"
 #include "il2cpp_runtime.h"
+#include "serialization.h" // System_Runtime_Serialization_StreamingContext (轮 132)
 
 #include <cstdint>
 
@@ -93,13 +94,34 @@ struct Il2CppDictKvpSI
     int32_t        value;  // inline int32 (no boxing)
 };
 
+struct Il2CppDictKvpII
+{
+    Il2CppObject   obj;    // slot 0: object header
+    int32_t        key;    // slot 1: the pair's key (inline int32)
+    int32_t        value;  // inline int32 (no boxing)
+};
+
+struct Il2CppDictKvpSS
+{
+    Il2CppObject   obj;    // slot 0: object header
+    Il2CppString*  key;    // slot 1: the pair's key (GC ref, bit 1)
+    Il2CppString*  value;  // slot 2: the pair's value (GC ref, bit 2)
+};
+
 // GLOBAL-scope class descriptors for the two enumeration objects.
 extern Il2CppClass System_Collections_Generic_Dictionary_2_Enumerator_string_int_class;
 extern Il2CppClass System_Collections_Generic_KeyValuePair_2_string_int_class;
+extern Il2CppClass System_Collections_Generic_KeyValuePair_2_int_int_class;
+extern Il2CppClass System_Collections_Generic_KeyValuePair_2_string_string_class;
 
 // Lazy registration + descriptor accessors (no global-ctor allocation).
 Il2CppClass* il2cpp_dict_si_enumerator_class();
 Il2CppClass* il2cpp_kvp_si_class();
+Il2CppClass* il2cpp_kvp_ii_class();
+Il2CppClass* il2cpp_kvp_ss_class();
+void icall_kvp_si_init(Il2CppObject* self, Il2CppObject* key, int32_t value);
+void icall_kvp_ii_init(Il2CppObject* self, int32_t key, int32_t value);
+void icall_kvp_ss_init(Il2CppObject* self, Il2CppObject* key, Il2CppObject* value);
 
 //------------------------------------------------------------------------------
 // P25d enumeration surface -- the transpiler maps the concrete nested owners
@@ -115,6 +137,9 @@ Il2CppObject* il2cpp_dict_si_enumerator_get_current(Il2CppObject* self);
 void il2cpp_dict_si_enumerator_dispose(Il2CppObject* self);
 Il2CppObject* il2cpp_kvp_string_int_get_key(Il2CppObject* self);
 int32_t il2cpp_kvp_string_int_get_value(Il2CppObject* self);
+Il2CppString* il2cpp_kvp_si_to_string(Il2CppObject* self);
+Il2CppString* il2cpp_kvp_int_int_to_string(Il2CppObject* self);
+Il2CppString* il2cpp_kvp_ss_to_string(Il2CppObject* self);
 Il2CppObject* il2cpp_dict_si_keycollection_get_enumerator(Il2CppObject* self);
 int32_t il2cpp_dict_si_keycollection_enumerator_move_next(Il2CppObject* self);
 Il2CppObject* il2cpp_dict_si_keycollection_enumerator_get_current(Il2CppObject* self);
@@ -170,6 +195,31 @@ void icall_dict_si_clear(Il2CppObject* self);
 // Keys / Values snapshot arrays (insertion order).
 Il2CppArray* icall_dict_si_get_keys(Il2CppObject* self);
 Il2CppArray* icall_dict_si_get_values(Il2CppObject* self);
+
+//------------------------------------------------------------------------------
+// 轮 132: the remaining Dictionary<string,int> public surface.
+//
+// MEASURED net48 contract (probe d132 on .NET Framework 4.8):
+//   * ContainsValue(v): true when any stored value equals 'v' (VALUE equality,
+//     not reference: two distinct int boxes of 2 both match). A missing value
+//     is false. Null receiver -> NullReferenceException.
+//   * get_Comparer: the table's IEqualityComparer<string> (never null for a
+//     default-constructed table -- it is EqualityComparer<string>.Default). A
+//     null receiver throws NullReferenceException.
+//   * GetObjectData / OnDeserialization: no-ops with a documented deviation
+//     (no serialization stack; net48 writes 4 entries). Null receiver -> NRE.
+//------------------------------------------------------------------------------
+bool icall_dict_si_contains_value(Il2CppObject* self, int32_t value);
+Il2CppObject* icall_dict_si_get_comparer(Il2CppObject* self);
+Il2CppObject* icall_dict_si_get_sync_root(Il2CppObject* self);
+void icall_dict_si_get_object_data(Il2CppObject* self, Il2CppObject* info,
+                                    System_Runtime_Serialization_StreamingContext context);
+void icall_dict_si_on_deserialization(Il2CppObject* self, Il2CppObject* sender);
+
+// 轮225: KeyCollection/ValueCollection .ctor(IDictionary) + CopyTo(Array,int).
+void icall_dict_si_keycollection_ctor(Il2CppObject* self, Il2CppObject* dictionary);
+void icall_dict_si_valuecollection_ctor(Il2CppObject* self, Il2CppObject* dictionary);
+void icall_dict_si_copy_to_array(Il2CppObject* self, Il2CppObject* array, int32_t index);
 
 } // namespace runtime
 } // namespace il2cpp

@@ -56,6 +56,49 @@ public class MethodMapDelegateTests
     }
 
     //--------------------------------------------------------------------------
+    // Batch 167b: delegate APM -- System.MulticastDelegate BeginInvoke/EndInvoke
+    // stubs (LOUD at runtime -- the minimal synchronous-completion model has no
+    // ThreadPool / completion port). Parameter types use OBJECT (0x1C) as a
+    // stand-in since the mapping decision depends only on name + count.
+    //--------------------------------------------------------------------------
+    [Fact]
+    public void Resolve_MulticastDelegate_BeginInvoke_MapsToBeginInvokeStub()
+    {
+        // BeginInvoke(..., AsyncCallback, object): IAsyncResult
+        var m = ResolveMember(Synthesize("System", "MulticastDelegate", "BeginInvoke",
+            Sig(0x1C, 0x1C, 0x1C, 0x1C)), "BeginInvoke");
+
+        Assert.Equal("il2cpp::runtime::icall_delegate_begin_invoke", m.CppName);
+        Assert.True(m.ReturnsRef);
+        Assert.Equal("System.IAsyncResult", m.ReturnTypeName);
+    }
+
+    [Fact]
+    public void Resolve_MulticastDelegate_EndInvoke_I4_MapsToGenericEndInvoke()
+    {
+        // int32 EndInvoke(IAsyncResult): the generic end-invoke helper (the
+        // concrete-width i4 stub was folded into the one _gen icall, so a
+        // string/long/double result cannot be truncated by a stale arm).
+        var m = ResolveMember(Synthesize("System", "MulticastDelegate", "EndInvoke",
+            Sig(0x08, 0x1C)), "EndInvoke");
+
+        Assert.Equal("il2cpp::runtime::icall_delegate_end_invoke_gen", m.CppName);
+        Assert.Equal(1, m.ParamCount);
+    }
+
+    [Fact]
+    public void Resolve_MulticastDelegate_EndInvoke_Void_MapsToEndInvokeVoidStub()
+    {
+        // void EndInvoke(IAsyncResult): void result
+        var m = ResolveMember(Synthesize("System", "MulticastDelegate", "EndInvoke",
+            Sig(0x01, 0x1C)), "EndInvoke");
+
+        Assert.Equal("il2cpp::runtime::icall_delegate_end_invoke_void", m.CppName);
+        Assert.Equal(1, m.ParamCount);
+        Assert.False(m.ReturnsValue);
+    }
+
+    //--------------------------------------------------------------------------
     // Helpers -- synthetic PE construction (same pipeline as MethodMapTests.Net)
     //--------------------------------------------------------------------------
     private static ResolvedMethod ResolveMember(MemoryStream pe, string memberName)

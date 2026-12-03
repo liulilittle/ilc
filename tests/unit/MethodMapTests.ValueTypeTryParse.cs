@@ -26,7 +26,7 @@ public class MethodMapTestsValueTypeTryParse
         var resolved = ResolveMember(Synthesize("System", "Int32", "TryParse",
             Sig(2, 0x02, 0x10, 0x0E, 0x10, 0x08)), "TryParse");
 
-        Assert.Equal("il2cpp::runtime::icall_try_parse_int32", resolved.CppName);
+        Assert.Equal("il2cpp::runtime::icall_narrow_try_parse_default_i4", resolved.CppName);
         Assert.Equal(2, resolved.ParamCount);
         Assert.Equal(new[] { "", "addr:i" }, resolved.ParamTypeNames);
     }
@@ -40,7 +40,7 @@ public class MethodMapTestsValueTypeTryParse
         var resolved = ResolveMember(Synthesize("System", "Int64", "TryParse",
             Sig(2, 0x02, 0x10, 0x0E, 0x10, 0x0A)), "TryParse");
 
-        Assert.Equal("il2cpp::runtime::icall_try_parse_int64", resolved.CppName);
+        Assert.Equal("il2cpp::runtime::icall_narrow_try_parse_default", resolved.CppName);
         Assert.Equal(new[] { "", "addr:l" }, resolved.ParamTypeNames);
     }
 
@@ -80,7 +80,7 @@ public class MethodMapTestsValueTypeTryParse
         var resolved = ResolveMember(Synthesize("System", "Byte", "TryParse",
             Sig(2, 0x02, 0x10, 0x0E, 0x10, 0x05)), "TryParse");
 
-        Assert.Equal("il2cpp::runtime::icall_try_parse_byte", resolved.CppName);
+        Assert.Equal("il2cpp::runtime::icall_narrow_try_parse_default_i4", resolved.CppName);
         Assert.Equal(new[] { "", "addr:i" }, resolved.ParamTypeNames);
     }
 

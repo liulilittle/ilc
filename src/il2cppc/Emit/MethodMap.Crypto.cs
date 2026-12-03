@@ -58,6 +58,45 @@ public static partial class MethodRefResolver
         // defer (return null) to the receiver-aware re-resolve.
         var algo = CryptoAlgo(owner, receiverType);
 
+        // The base SymmetricAlgorithm owner itself (not a concrete Aes/HMAC/…):
+        // its members all need a concrete algo hint; with NO hint (no receiver,
+        // the CryptoAlgo(owner, receiverType) consult) there is no concrete
+        // algorithm, so LOUD rather than silently fall through. A DETECTED hint
+        // (receiverType carries Aes -- csc emits the ctor-inherited parent
+        // SymmetricAlgorithm for aes.Key etc., aescase) keeps the concrete arm.
+        if (owner == "System.Security.Cryptography.SymmetricAlgorithm" && algo == null)
+        {
+            // aescase (wheel 230): the hint-less FIRST pass (receiverType ==
+            // null) must DEFER (return null) -- the concrete algo arrives on
+            // the receiver-aware re-resolve (Aes receiver -> algo "aes"; csc
+            // emits the ctor-inherited parent SymmetricAlgorithm for aes.Key).
+            if (receiverType == null) return null;
+            throw new NotSupportedException(
+                $"LOUD whitelist (no SymmetricAlgorithm base-class surface): {owner}::{name} -- " +
+                "the AOT synchronous-completion model has no SymmetricAlgorithm base-class icalls " +
+                "[Reference Source mscorlib/system/security/cryptography/symmetricalgorithm.cs]");
+        }
+
+        // The base HashAlgorithm owner itself (not a concrete MD5/SHA1/…): its
+        // members (Clear/Dispose/get_Hash/get_HashSize/Initialize/ComputeHash/
+        // TransformBlock/TransformFinalBlock) all need a concrete algo hint;
+        // with NO hint there is no concrete algorithm, so LOUD rather than
+        // silently fall through. A DETECTED hint (receiverType carries the
+        // concrete SHA/MD5 -- cryptocase emits the parent HashAlgorithm for
+        // hash.ComputeHash) keeps the concrete arm.
+        if (owner == "System.Security.Cryptography.HashAlgorithm" && algo == null)
+        {
+            // cryptocase (wheel 230): the hint-less FIRST pass (receiverType
+            // == null) must DEFER (return null) -- the concrete algo arrives
+            // on the receiver-aware re-resolve (SHA256 receiver -> algo
+            // "sha256"; csc emits the parent HashAlgorithm for hash members).
+            if (receiverType == null) return null;
+            throw new NotSupportedException(
+                $"LOUD whitelist (no HashAlgorithm base-class surface): {owner}::{name} -- " +
+                "the AOT synchronous-completion model has no HashAlgorithm base-class icalls " +
+                "[Reference Source mscorlib/system/security/cryptography/hashalgorithm.cs]");
+        }
+
         switch (name)
         {
             case "Create":
@@ -212,6 +251,28 @@ public static partial class MethodRefResolver
             case "get_Key":
             case "set_IV":
             case "get_IV":
+                // KeyedHashAlgorithm 是抽象基类，实际 receiver 一定是 HMACSHAxxx 子类；
+                // runtime 侧 icall_hmac_get_key/set_key 只依赖 self 指向的 HMAC 对象，
+                // 与算法 tag 无关，故基类 owner/receiver 也映射到 hmac icall（而非 LOUD）。
+                if (name is "get_Key" or "set_Key"
+                    && (owner == "System.Security.Cryptography.KeyedHashAlgorithm"
+                        || receiverType == "System.Security.Cryptography.KeyedHashAlgorithm"))
+                {
+                    return name == "get_Key"
+                        ? I("il2cpp::runtime::icall_hmac_get_key", 0, true, true, true, new[] { "" },
+                            returnTypeName: "System.Byte[]")
+                        : count == 1 && ps[0] == 0x1D
+                            ? I("il2cpp::runtime::icall_hmac_set_key", 1, false, false, true, new[] { "", "a" })
+                            : throw new NotSupportedException(
+                                $"LOUD whitelist (net48 has no such overload): KeyedHashAlgorithm {name} arity {count} -- " +
+                                "Key is 0-arg get / 1-arg set only [Reference Source keyedhashalgorithm.cs:93]");
+                }
+                if (owner == "System.Security.Cryptography.KeyedHashAlgorithm" && name is "get_Key" or "set_Key"
+                    && receiverType != null && algo == null)
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no runtime surface): {owner}::{name} -- " +
+                        "KeyedHashAlgorithm.Key is not modeled by the AOT runtime " +
+                        "[Reference Source mscorlib/system/security/cryptography/keyedhashalgorithm.cs]");
                 if (algo == null) return null;
                 if (algo.StartsWith("hmac-", StringComparison.Ordinal))
                 {
@@ -319,6 +380,22 @@ public static partial class MethodRefResolver
                 return null;
 
             default:
+                if (algo == null)
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no SymmetricAlgorithm base-class surface): {owner}::{name} -- " +
+                        "the AOT synchronous-completion model has no SymmetricAlgorithm base-class icalls " +
+                        "[Reference Source mscorlib/system/security/cryptography/symmetricalgorithm.cs]");
+                if (name is "get_ProduceLegacyHmacValues" or "set_ProduceLegacyHmacValues")
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no runtime surface): {owner}::{name} -- " +
+                        "ProduceLegacyHmacValues is not modeled by the AOT runtime " +
+                        "[Reference Source mscorlib/system/security/cryptography/hmac.cs]");
+                if (owner == "System.Security.Cryptography.KeyedHashAlgorithm" && name is "get_Key" or "set_Key"
+                    && receiverType != null)
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no runtime surface): {owner}::{name} -- " +
+                        "KeyedHashAlgorithm.Key is not modeled by the AOT runtime " +
+                        "[Reference Source mscorlib/system/security/cryptography/keyedhashalgorithm.cs]");
                 return null;
         }
     }

@@ -652,6 +652,27 @@ bool icall_string_endswith_culture(Il2CppObject* this_, Il2CppObject* value, int
 }
 
 //------------------------------------------------------------------------------
+// nb118: the (string value, bool ignoreCase, CultureInfo) overloads -- the
+// bool form of the prefix/suffix test. net48 folds the overload to the
+// ORDINAL mode (the culture argument is accepted but the ASCII-domain ordinal
+// fold is the documented deviation -- measured s118). Null 'value' ->
+// ArgumentNullException.
+//------------------------------------------------------------------------------
+bool icall_string_startswith_bool(Il2CppObject* this_, Il2CppObject* value, bool ignoreCase)
+{
+    ThrowIfNullReceiver(this_);
+    ThrowIfNullArgument(value, "value");
+    return PrefixMatches(AsString(this_), AsString(value), ignoreCase);
+}
+
+bool icall_string_endswith_bool(Il2CppObject* this_, Il2CppObject* value, bool ignoreCase)
+{
+    ThrowIfNullReceiver(this_);
+    ThrowIfNullArgument(value, "value");
+    return SuffixMatches(AsString(this_), AsString(value), ignoreCase);
+}
+
+//------------------------------------------------------------------------------
 // Pad core (PadLeft/PadRight share it). IDENTITY RULE, csc-probe-verified
 // against net48 (non-interned receiver): totalWidth < Length returns the
 // ORIGINAL instance; totalWidth == Length creates a NEW string with equal

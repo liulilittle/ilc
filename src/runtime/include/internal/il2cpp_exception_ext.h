@@ -112,6 +112,18 @@ void il2cpp_throw_io_exception(const char* message);
 // File.Copy on a missing source throw this (net48 behavior).
 void il2cpp_throw_file_not_found_exception(const char* message);
 
+// console134: the net48 default _HResult for a managed exception type, keyed
+// by FULL name (System.IO.IOException). The catch CARRIER inherits the
+// thrown type's default HResult through this lookup (net48's _HResult lives on
+// the Exception instance and is seeded by the type's ctor). An unknown type
+// answers COR_E_EXCEPTION (0x80131500), the System.Exception default.
+namespace runtime { int32_t il2cpp_exception_default_hresult_for_type(const char* fullTypeName); }
+// console134: System.IO.IOException carrying an EXPLICIT HResult (the Win32
+// error code a failing OS call produced, e.g. 0x80070006 for
+// ERROR_INVALID_HANDLE). net48 stores that code in the instance's _HResult, so
+// a caught Console-device IOException reports 0x80070006 and not COR_E_IO.
+void il2cpp_throw_io_exception_hresult(const char* message, int32_t hresult);
+
 
 // nb9 D13: get_ParamName for a catch carrier (parameter name of the most
 // recent throw; null when none).

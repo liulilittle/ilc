@@ -185,6 +185,16 @@ bool icall_string_startswith_culture(Il2CppObject* this_, Il2CppObject* value, i
 // the mode; contract symmetric to StartsWith.
 bool icall_string_endswith_culture(Il2CppObject* this_, Il2CppObject* value, int32_t comparisonType);
 
+// nb118: the (string value, bool ignoreCase, CultureInfo) overloads. net48
+// folds this to the ORDINAL mode (the culture argument is accepted but the
+// ASCII-domain ordinal fold is the documented deviation -- measured s118:
+// StartsWith("STRA", true, InvariantCulture) on "Straße" -> True,
+// StartsWith("strasse", true, de-DE) -> False). Null 'value' ->
+// ArgumentNullException.
+bool icall_string_startswith_bool(Il2CppObject* this_, Il2CppObject* value, bool ignoreCase);
+
+bool icall_string_endswith_bool(Il2CppObject* this_, Il2CppObject* value, bool ignoreCase);
+
 // PadLeft(int32_t totalWidth): left-pad with SPACES (the 2-arg form pads
 // with ' '), returning a NEW string of length totalWidth. IDENTITY RULE
 // (csc-probe-verified on net48): totalWidth < Length returns the ORIGINAL

@@ -47,6 +47,15 @@ public:
     {
     }
 
+    // console134: a throw site that knows the OS/HRESULT code passes it here so
+    // the catch carrier reports it verbatim instead of the type default.
+    DotNetException(const char* typeName, const char* message, int32_t hresult)
+        : m_typeName(typeName != nullptr ? typeName : "System.Exception"),
+          m_message(message != nullptr ? message : "managed exception"),
+          m_hresult(hresult)
+    {
+    }
+
     // what(): the message text (libc++/libstdc++-portable: the message is
     // owned by this class, not by std::exception's internal storage).
     const char* what() const noexcept override { return m_message; }
@@ -54,9 +63,18 @@ public:
     const char* type_name() const { return m_typeName; }
     const char* message_text() const { return m_message; }
 
+    // console134: the Win32/HRESULT code this exception was raised with, or 0
+    // when the throw site did not specify one (the catch carrier then falls
+    // back to the thrown TYPE's default). net48 keeps _HResult on the instance
+    // and the ctor seeds it per type; interop-visible throws (IOExceptions
+    // produced by a failing OS call) carry the OS error instead -- Console's
+    // device paths report ERROR_INVALID_HANDLE as 0x80070006, not COR_E_IO.
+    int32_t hresult() const { return m_hresult; }
+
 private:
     const char* m_typeName;
     const char* m_message;
+    int32_t m_hresult = 0;
 };
 
 // Throw a managed exception of 'typeName' with 'message' (see header).

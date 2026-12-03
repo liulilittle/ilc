@@ -140,6 +140,36 @@ public static partial class MethodRefResolver
                     ? null
                     : I("il2cpp::il2cpp_stack_get_enumerator", 0, true, true, true, new[] { "" },
                         returnTypeName: enumToken);
+            // 轮 197: the remaining net48 public surface (runtime icalls
+            // il2cpp_stack_* in stackqueue.h/.cpp):
+            //   Clone()          -- a SHALLOW copy; returns the CONCRETE type
+            //                      (net48 Stack.Clone returns Stack), so the
+            //                      ReturnTypeName tracks it for a follow-up
+            //                      callvirt.
+            //   CopyTo(Array,int)-- enumeration order (top-of-stack first).
+            //   Synchronized(s)  -- net48 identity (static shape; arg0 rides).
+            //   get_IsSynchronized / get_SyncRoot.
+            case "Clone":
+                if (count == 0)
+                    return I("il2cpp::il2cpp_stack_clone", 0, true, true, true,
+                        returnTypeName: owner == "System.Collections.Generic.Stack`1"
+                            ? "System.Collections.Stack" : null);
+                return null;
+            case "CopyTo":
+                // 轮198: net48 Stack.CopyTo(Array, int) declares System.Array
+                // (CLASS, ps[0]==0x12) -- the SZARRAY byte would be wrong.
+                if (count == 2 && ps[0] == 0x12 && ps[1] == 0x08)
+                    return I("il2cpp::il2cpp_stack_copy_to", 2, false, false, true,
+                        new[] { "", "", "i" });
+                return null;
+            case "Synchronized":
+                if (count == 1 && ps[0] == 0x12)
+                    return I("il2cpp::il2cpp_stack_synchronized", 1, true, true, false,
+                        new[] { "", "" }, returnTypeName: "System.Collections.Stack");
+                return null;
+            case "get_IsSynchronized": return I("il2cpp::il2cpp_stack_get_is_synchronized", 0, true, false, true);
+            case "get_SyncRoot": return I("il2cpp::il2cpp_stack_get_sync_root", 0, true, true, true,
+                returnTypeName: "System.Object");
             default: return null;
         }
     }

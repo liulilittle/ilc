@@ -110,6 +110,10 @@ void icall_synclite_semslim_wait(Il2CppObject* self);
 // the timeout expires before a slot frees.
 bool icall_synclite_semslim_wait_ms(Il2CppObject* self, int32_t millisecondsTimeout);
 
+// bool Wait(TimeSpan timeout): raw ticks ride the same conversion as the
+// WaitHandle/Monitor TimeSpan overloads (TotalMilliseconds truncation).
+bool icall_synclite_semslim_wait_ms_timespan(Il2CppObject* self, int64_t ticks);
+
 // int Release(): increments the count (bounded by maximumCount; exceeding
 // throws SemaphoreFullException) and returns the PREVIOUS count.
 int32_t icall_synclite_semslim_release(Il2CppObject* self);
@@ -128,6 +132,23 @@ bool icall_synclite_countdownevent_signal(Il2CppObject* self);
 // int CurrentCount / bool IsSet.
 int32_t icall_synclite_countdownevent_get_current_count(Il2CppObject* self);
 bool icall_synclite_countdownevent_get_is_set(Il2CppObject* self);
+
+// bool Signal(int signalCount): signalCount >= 1 (ArgumentOutOfRangeException);
+// when the count would go negative or is already 0, InvalidOperationException.
+// Returns true when the count reaches 0.
+bool icall_synclite_countdownevent_signal_n(Il2CppObject* self, int32_t signalCount);
+
+// void Wait(): block until the count is 0.
+void icall_synclite_countdownevent_wait(Il2CppObject* self);
+
+// bool Wait(int millisecondsTimeout): 0 = probe, -1 = infinite, else timeout;
+// < -1 -> ArgumentOutOfRangeException. Returns false on timeout.
+bool icall_synclite_countdownevent_wait_ms(Il2CppObject* self, int32_t millisecondsTimeout);
+
+// bool Wait(TimeSpan timeout): the raw ticks ride the same conversion as the
+// WaitHandle/Monitor TimeSpan overloads (TotalMilliseconds truncation; -1 =
+// infinite; outside [-1, int32 max] -> ArgumentOutOfRangeException).
+bool icall_synclite_countdownevent_wait_timespan(Il2CppObject* self, int64_t ticks);
 
 // --- SpinLock ----------------------------------------------------------------
 

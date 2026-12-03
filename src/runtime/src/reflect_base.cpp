@@ -234,14 +234,18 @@ Il2CppObject* il2cpp_activator_create_instance(Il2CppObject* typeName)
             "part of this AOT build (not registered in the typeinfo registry).");
     }
     const Il2CppTypeInfo* info = il2cpp_typeinfo_lookup(keyBuf);
+    // net48: System.String has no parameterless constructor -- must THROW,
+    // never fall through to the primitive-box fallback (which would box a
+    // zero-length string and succeed).
+    if (std::strcmp(keyBuf, "System.String") == 0)
+    {
+        il2cpp_throw_new(kMissingMethodChain,
+            "Cannot create an instance of System.String: no parameterless "
+            "constructor is defined (net48 raises MissingMethodException).");
+    }
     if (info != nullptr && info->klass != nullptr)
     {
         Il2CppObject* obj = il2cpp_object_new(const_cast<Il2CppClass*>(info->klass));
-        // raudit2: net48 CreateInstance(C) RUNS the parameterless ctor. The
-        // generated .ctor has the instance ABI void(Il2CppObject* this) and
-        // its address is registered in the typeinfo method table
-        // (TypeEmitter emits the .ctor entry with fnPtr).
-        if (info->methods != nullptr)
         {
             for (int32_t i = 0; i < info->methodCount; ++i)
             {
@@ -277,6 +281,9 @@ Il2CppObject* il2cpp_activator_create_instance(Il2CppObject* typeName)
         "System.Int16", "System.UInt16", "System.Int32", "System.UInt32",
         "System.Int64", "System.UInt64", "System.Single", "System.Double",
         "System.Decimal",
+        // NOTE: System.String is NOT here -- net48 throws MissingMethodException
+        // because string has no parameterless constructor. It must fall
+        // through to the final throw below.
     };
     for (size_t bi = 0; bi < sizeof(kPrimitiveBoxNames) / sizeof(kPrimitiveBoxNames[0]); ++bi)
     {

@@ -608,6 +608,23 @@ int32_t icall_environment_get_processor_count()
 }
 
 //------------------------------------------------------------------------------
+// Environment.SystemPageSize (轮 120): the host's memory page size in bytes.
+// Windows: GetSystemInfo.dwPageSize (the same call get_processor_count makes,
+// a single source of truth for both); POSIX: sysconf(_SC_PAGESIZE).
+//------------------------------------------------------------------------------
+int32_t icall_environment_get_system_page_size()
+{
+#if defined(_WIN32)
+    SYSTEM_INFO si;
+    ::GetSystemInfo(&si);
+    return si.dwPageSize > 0 ? static_cast<int32_t>(si.dwPageSize) : 4096;
+#else
+    const long pageSize = ::sysconf(_SC_PAGESIZE);
+    return pageSize > 0 ? static_cast<int32_t>(pageSize) : 4096;
+#endif
+}
+
+//------------------------------------------------------------------------------
 // Environment.WorkingSet (D2 diffenv001 env.workingset): the current process
 // working set in bytes (net48: physical memory currently mapped).
 // Windows: GetProcessMemoryInfo (psapi) resolved at RUNTIME via

@@ -346,6 +346,62 @@ extern Il2CppObject System_Collections_Comparer_singleton;
 Il2CppObject* il2cpp_string_comparer_ordinal(void);
 Il2CppObject* il2cpp_string_comparer_ordinal_ignore_case(void);
 
+// nb113: the CULTURE StringComparer getters -- get_CurrentCulture /
+// get_CurrentCultureIgnoreCase / get_InvariantCulture /
+// get_InvariantCultureIgnoreCase. Each returns a name-bearing singleton whose
+// KLASS NAME selects the collation for the Compare/Equals/GetHashCode icalls
+// below. net48 returns a fresh CultureAwareComparer per CurrentCulture get
+// (ReferenceEquals answers False); the runtime returns the same singleton --
+// a documented identity deviation, behaviour identical.
+Il2CppObject* il2cpp_string_comparer_current_culture(void);
+Il2CppObject* il2cpp_string_comparer_current_culture_ignore_case(void);
+Il2CppObject* il2cpp_string_comparer_invariant_culture(void);
+Il2CppObject* il2cpp_string_comparer_invariant_culture_ignore_case(void);
+
+// 轮 124: System.StringComparer.Create(CultureInfo, bool ignoreCase) --
+// net48 returns a CultureAwareComparer. This runtime models that kind as the
+// CurrentCulture[IgnoreCase] singletons, so the factory selects between them
+// on the ignoreCase flag (the culture argument is dropped: net48's
+// CultureAwareComparer reads the CURRENT culture, not the argument). The
+// ignoreCase bool rides the int32 slot; a value other than 0/1 throws
+// ArgumentException (net48's bool is always 0/1 from C#, so this is defensive).
+Il2CppObject* il2cpp_string_comparer_create(int32_t ignoreCase);
+
+// nb113: System.StringComparer::Compare(object, object) / Compare(string,
+// string). The receiver's KLASS NAME selects the collation (Ordinal /
+// OrdinalIgnoreCase / CurrentCulture[IgnoreCase] / InvariantCulture
+// [IgnoreCase]); an unknown name throws NotSupportedException LOUD (a user
+// subclass's overrides are not modeled). null ordering is comparer-independent
+// (null == null -> 0, null < non-null -> -1). The ordinal kinds report the RAW
+// unit difference (net48 CompareOrdinalHelper), the culture kinds CompareStringEx's
+// -1/0/+1. A foreign second operand throws ArgumentException.
+int32_t il2cpp_string_comparer_compare(Il2CppObject* self, Il2CppObject* a, Il2CppObject* b);
+
+// nb113: System.StringComparer::Equals(object, object) / Equals(string, string).
+// Reference identity first; a string pair compares under the comparer's
+// collation; exactly-one null is false, both null is true; a foreign second
+// operand throws ArgumentException.
+bool il2cpp_string_comparer_equals(Il2CppObject* self, Il2CppObject* a, Il2CppObject* b);
+
+// nb113: System.StringComparer::GetHashCode(object) / GetHashCode(string).
+// null throws ArgumentNullException; a string hashes under the comparer's
+// collation (the icall_string_get_hash_code_mode StringComparison table:
+// 0/1 ordinal, 2/3 CurrentCulture, 4/5 InvariantCulture); any other object is
+// the Object.GetHashCode value.
+int32_t il2cpp_string_comparer_hash(Il2CppObject* self, Il2CppObject* obj);
+
+// nb113: StringComparer.OrdinalIgnoreCase.GetHashCode(string) -- net48's
+// UNIRANDOMIZED single-accumulator fold (probe-verified 2026-11-21 over 25
+// samples incl. accented Latin-1 and mixed case):
+//   h = 5381;
+//   for each unit c: h = ((h << 5) + h) ^ (c & ~0x20);   // fold to upper, ONE accumulator
+//   return h;                                            // 32-bit wrap
+// NOT the dual-accumulator legacy hash (that is Ordinal) and NOT the
+// ASCII-lowercase fold icall_string_get_hash_code_mode(1) uses -- net48's
+// OrdinalIgnoreCase path is this distinct single-accumulator form. The empty
+// string is 5381; a null string throws ArgumentNullException.
+int32_t il2cpp_string_comparer_hash_ordinal_ignore_case(Il2CppObject* s);
+
 // System.Collections.Comparer::Compare(object, object) -- the DEFAULT comparer
 // semantics (also the fallback for a null IComparer in the comparer sorts):
 // null < any non-null (null == null); a string pair compares ORDINAL; a

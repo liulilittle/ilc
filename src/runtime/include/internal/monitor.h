@@ -149,4 +149,27 @@ bool il2cpp_monitor_wait_timespan(Il2CppObject* obj, int64_t ticks);
 // same validation order. The flag rides an int32 carrier (M2 bool slot).
 bool il2cpp_monitor_wait_exit(Il2CppObject* obj, int32_t timeoutMs, int32_t exitContext);
 
+// Monitor.IsEntered(object obj) -> bool (net48 Monitor.IsEntered). True when
+// the CALLING thread currently owns the monitor (any recursion depth); false
+// when it is free or owned by another thread. A null object throws
+// ArgumentNullException (net48 probe: Monitor.IsEntered(null) -> ANE).
+bool il2cpp_monitor_is_entered(Il2CppObject* obj);
+
+// Monitor.TryEnter(object obj, TimeSpan timeout, ref bool lockTaken) -> bool
+// (net48 guid-style TimeSpan form). The TimeSpan arrives as raw ticks; the
+// conversion follows the Wait(TimeSpan) contract: ms = ticks / 10000 (toward
+// zero), Timeout.InfiniteTimeSpan (-10000 ticks) -> exactly -1 (infinite),
+// outside [-1, INT32_MAX] -> ArgumentOutOfRangeException ("timeout"). The
+// lockTaken check ordering matches the other overloads: an already-true flag
+// throws ArgumentException BEFORE the null and timeout checks (net48 probe:
+// TryEnter(null, TimeSpan.Zero, ref true) -> ArgumentException). The flag is
+// written with the acquire result; net48's TryEnter(obj, TimeSpan, ref bool)
+// is VOID -- the acquired result rides the flag.
+bool il2cpp_monitor_try_enter_timespan(Il2CppObject* obj, int64_t ticks, bool* lockTaken);
+
+// Monitor.Wait(object obj, TimeSpan timeout, bool exitContext) -> bool
+// (net48). Same tick conversion as il2cpp_monitor_wait_timespan; the
+// exitContext flag is an exact no-op (no sync contexts are modeled).
+bool il2cpp_monitor_wait_timespan_exit(Il2CppObject* obj, int64_t ticks, int32_t exitContext);
+
 }} // namespace il2cpp::runtime

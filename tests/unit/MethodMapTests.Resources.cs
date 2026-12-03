@@ -71,16 +71,19 @@ public class MethodMapResourcesTests
     }
 
     //--------------------------------------------------------------------------
-    // Wrong-arity GetManifestResourceStream falls through to the
-    // generated-name path (the resolver guards the shape).
+    // Wrong-arity GetManifestResourceStream must reject at resolve time (the
+    // resolver's receiver-gated resources dispatch has no arm for the shape,
+    // and a generated-name phantom would never link).
     //--------------------------------------------------------------------------
     [Fact]
-    public void Resolve_Assembly_GetManifestResourceStream_WrongArity_FallsThrough()
+    public void Resolve_Assembly_GetManifestResourceStream_WrongArity_IsLoudWhitelist()
     {
-        var m = ResolveMember("System.Reflection", "Assembly", "GetManifestResourceStream",
-            Sig(Ret(0x0E), 0x0E, 0x0E));
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember("System.Reflection", "Assembly", "GetManifestResourceStream",
+                Sig(Ret(0x0E), 0x0E, 0x0E)));
 
-        Assert.StartsWith("System_Reflection_Assembly_GetManifestResourceStream_", m.CppName);
+        Assert.Contains("GetManifestResourceStream", ex.Message);
+        Assert.Contains("whitelist", ex.Message);
     }
 
     //--------------------------------------------------------------------------

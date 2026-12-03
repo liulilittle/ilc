@@ -47,4 +47,13 @@ void il2cpp_debugger_break();
 // signature compatibility but not printed (it is a debugger filter hint).
 void il2cpp_debugger_log(int32_t level, Il2CppString* category, Il2CppString* message);
 
+// System.Diagnostics.Debugger.Launch() -- net48 attaches/launches a debugger;
+// ILC has no debugger UI and never attaches. The bool result (false == not
+// launched) crosses in the int32 ABI slot.
+int32_t il2cpp_debugger_launch();
+
+// System.Diagnostics.Debugger.NotifyOfCrossThreadDependency() -- a CLR
+// debugger/profiler hint; nothing to notify in an AOT image. No-op.
+void il2cpp_debugger_notify_cross_thread_dependency();
+
 }} // namespace il2cpp::runtime

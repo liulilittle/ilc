@@ -41,6 +41,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #if defined(_WIN32)
@@ -311,6 +312,50 @@ static int32_t ComparePayloadsFold(const Il2CppString* a, const Il2CppString* b,
         common -= 2;
     } while (common > 0);
     return a->length - b->length; // still-equal prefix: the length difference
+}
+
+//------------------------------------------------------------------------------
+// nb113: the RAW-DIFFERENCE exported wrappers (StringComparer ordinal kinds).
+// A null operand is treated as the EMPTY string -- net48's CompareOrdinal
+// semantics (CompareOrdinal(null, "a") == -97, CompareOrdinal(null, null) == 0),
+// which the caller's null-first ordering in the StringComparer icall supersedes
+// for the two-null / one-null cases.
+//
+// NOTE: defined in the ANONYMOUS namespace on purpose is wrong for an exported
+// symbol -- see the out-of-line copies at the file's runtime-namespace section.
+//------------------------------------------------------------------------------
+static int32_t CompareRawImpl(const Il2CppString* a, const Il2CppString* b)
+{
+    if (a == nullptr && b == nullptr)
+    {
+        return 0;
+    }
+    if (a == nullptr)
+    {
+        return -b->length == 0 ? 0 : -static_cast<int32_t>(b->chars[0]);
+    }
+    if (b == nullptr)
+    {
+        return a->length == 0 ? 0 : static_cast<int32_t>(a->chars[0]);
+    }
+    return ComparePayloads(a, b);
+}
+
+static int32_t CompareRawIgnoreCaseImpl(const Il2CppString* a, const Il2CppString* b)
+{
+    if (a == nullptr && b == nullptr)
+    {
+        return 0;
+    }
+    if (a == nullptr)
+    {
+        return -b->length == 0 ? 0 : -static_cast<int32_t>(b->chars[0]);
+    }
+    if (b == nullptr)
+    {
+        return a->length == 0 ? 0 : static_cast<int32_t>(a->chars[0]);
+    }
+    return ComparePayloadsFold(a, b, true);
 }
 
 // string.Copy core: a NEW instance with equal content. The payload is staged
@@ -754,6 +799,23 @@ Il2CppObject* ConcatWithBool(Il2CppObject* a, bool value)
 }
 
 } // namespace
+
+//------------------------------------------------------------------------------
+// nb113: the RAW-DIFFERENCE exported wrappers (the StringComparer ordinal
+// kinds). CompareRawImpl / CompareRawIgnoreCaseImpl (the anonymous-namespace
+// pair-scan helpers above) with the net48 CompareOrdinal null doctrine: a null
+// operand is the EMPTY string, so CompareOrdinal(null, "a") == -97 and
+// CompareOrdinal(null, null) == 0.
+//------------------------------------------------------------------------------
+int32_t il2cpp_string_compare_raw(const Il2CppString* a, const Il2CppString* b)
+{
+    return CompareRawImpl(a, b);
+}
+
+int32_t il2cpp_string_compare_raw_ignore_case(const Il2CppString* a, const Il2CppString* b)
+{
+    return CompareRawIgnoreCaseImpl(a, b);
+}
 
 //------------------------------------------------------------------------------
 // icall_string_compare_static -- string.Compare / CompareOrdinal (ordinal).
@@ -1323,6 +1385,12 @@ Il2CppObject* current = enumerator->klass == &System_Collections_SortedList_Enum
 //------------------------------------------------------------------------------
 int32_t il2cpp_string_compare_culture(Il2CppObject* a, Il2CppObject* b, int32_t ignoreCase)
 {
+    return il2cpp_string_compare_culture_locale(a, b, ignoreCase, nullptr);
+}
+
+int32_t il2cpp_string_compare_culture_locale(Il2CppObject* a, Il2CppObject* b,
+                                             int32_t ignoreCase, const char* locale)
+{
     const Il2CppString* sa = reinterpret_cast<const Il2CppString*>(a);
     const Il2CppString* sb = reinterpret_cast<const Il2CppString*>(b);
 #if defined(_WIN32)
@@ -1336,7 +1404,22 @@ int32_t il2cpp_string_compare_culture(Il2CppObject* a, Il2CppObject* b, int32_t 
     const char16_t* pb = sb != nullptr ? sb->chars : kEmpty;
     const int32_t lb = sb != nullptr ? sb->length : 0;
     const DWORD flags = ignoreCase != 0 ? NORM_IGNORECASE : 0u;
-    const int raw = ::CompareStringEx(LOCALE_NAME_USER_DEFAULT, flags,
+    // Locale selection identical to il2cpp_culture_hash (valuesemantics.cpp):
+    // nullptr -> LOCALE_NAME_USER_DEFAULT (CurrentCulture), "" ->
+    // LOCALE_NAME_INVARIANT (InvariantCulture), any other name -> that locale.
+    std::wstring wideLocale;
+    const wchar_t* localeName = nullptr;
+    if (locale != nullptr)
+    {
+        const std::size_t n = std::strlen(locale);
+        wideLocale.resize(n);
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            wideLocale[i] = static_cast<wchar_t>(static_cast<unsigned char>(locale[i]));
+        }
+        localeName = wideLocale.c_str();
+    }
+    const int raw = ::CompareStringEx(localeName, flags,
                                       reinterpret_cast<const wchar_t*>(pa), la,
                                       reinterpret_cast<const wchar_t*>(pb), lb,
                                       nullptr, nullptr, 0);

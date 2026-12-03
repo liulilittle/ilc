@@ -122,7 +122,7 @@ public class MethodMapTestsCoreLibP0
     //--------------------------------------------------------------------------
     [Theory]
     [InlineData("EndNoGCRegion", 0, new byte[0], 0x01,
-        "il2cpp::runtime::icall_gc_end_no_gc_region_public", 0, null)]
+        "il2cpp::runtime::icall_gc_end_no_gc_region_public_with_state", 0, null)]
     [InlineData("RefreshMemoryLimit", 0, new byte[0], 0x01,
         "il2cpp::runtime::icall_gc_refresh_memory_limit", 0, null)]
     [InlineData("GetTotalPauseDuration", 0, new byte[] { 0x05 }, 0x11,

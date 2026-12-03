@@ -96,6 +96,60 @@ public static partial class MethodRefResolver
             case "nativeGetLocaleInfoEx": return I("il2cpp::runtime::icall_culture_info_native_get_locale_info_ex_int", 1, true, true, false, new[] { "i" });
             case "nativeGetLocaleInfoExInt": return I("il2cpp::runtime::icall_culture_info_native_get_locale_info_ex_int", 1, true, false, false, new[] { "i" });
             case "nativeSetThreadLocale": return I("il2cpp::runtime::icall_culture_info_native_set_thread_locale", 1, false, false, false, new[] { "i" });
+            case ".ctor":
+                // .ctor(string) is resolved via TryMapResourceManager (fall-through below);
+                // all other ctor arities are LOUD.
+                if (count == 1 && ps.Length == 1 && ps[0] == 0x0E) return null;
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no CultureInfo ctor surface): {owner}.{name} with {count} param(s) -- " +
+                    "the AOT synchronous-completion model has no CultureInfo ctor surface " +
+                    "[Reference Source mscorlib/system/globalization/cultureinfo.cs:767-808]");
+            case "ClearCachedData":
+            case "Clone":
+            case "CreateSpecificCulture":
+            case "Equals":
+            case "GetConsoleFallbackUICulture":
+            case "GetCultureInfoByIetfLanguageTag":
+            case "GetCultures":
+            case "GetFormat":
+            case "GetHashCode":
+            case "InternalGetDefaultLocaleName":
+            case "InternalGetSystemDefaultUILanguage":
+            case "InternalGetUserDefaultUILanguage":
+            case "ReadOnly":
+            case "ToString":
+            case "get_Calendar":
+            case "get_CompareInfo":
+            case "get_CultureTypes":
+            case "get_CurrentUICulture":
+            case "get_DateTimeFormat":
+            case "get_DefaultThreadCurrentCulture":
+            case "get_DefaultThreadCurrentUICulture":
+            case "get_EnglishName":
+            case "get_IetfLanguageTag":
+            case "get_InstalledUICulture":
+            case "get_IsNeutralCulture":
+            case "get_IsReadOnly":
+            case "get_KeyboardLayoutId":
+            case "get_LCID":
+            case "get_NativeName":
+            case "get_NumberFormat":
+            case "get_OptionalCalendars":
+            case "get_Parent":
+            case "get_TextInfo":
+            case "get_ThreeLetterISOLanguageName":
+            case "get_ThreeLetterWindowsLanguageName":
+            case "get_UseUserOverride":
+            case "set_CurrentCulture":
+            case "set_CurrentUICulture":
+            case "set_DateTimeFormat":
+            case "set_DefaultThreadCurrentCulture":
+            case "set_DefaultThreadCurrentUICulture":
+            case "set_NumberFormat":
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no CultureInfo surface): {owner}.{name} -- " +
+                    "the AOT synchronous-completion model has no CultureInfo member surface " +
+                    "[Reference Source mscorlib/system/globalization/cultureinfo.cs]");
             default: return null;
         }
     }

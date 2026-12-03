@@ -255,7 +255,10 @@ public static partial class MethodRefResolver
             case "GetDaylightChanges":           // timezone.cs:124
                 throw new NotSupportedException(
                     $"{owner}.{name} not wired: LOUD whitelist (runtime descriptor: the TimeZoneInfo/DaylightTime object has no runtime box class/descriptor, so a zone object cannot exist in the wired surface) [Reference Source mscorlib/system/timezoneinfo.cs:1144,703,727,746; mscorlib/system/timezone.cs:124]");
-            default: return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no runtime-descriptor zone surface): {owner}.{name} -- " +
+                "the TimeZoneInfo/DaylightTime object has no runtime box class/descriptor " +
+                "[Reference Source mscorlib/system/timezoneinfo.cs:1144,703,727,746]");
         }
     }
 }

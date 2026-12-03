@@ -28,6 +28,8 @@
 #include "il2cpp_com.h"           // stage 12: the ABI-safe IStream helpers the kCom backend delegates to
 #include "il2cpp_exception.h"     // il2cpp_throw_new (ctor failures)
 #include "il2cpp_exception_ext.h" // il2cpp_throw_argument_* / not_supported
+#include "il2cpp_string.h"
+#include "safehandle.h"
 #include "il2cpp_metadata.h"      // System_Object_class (descriptor bases)
 #include "il2cpp_runtime.h"       // il2cpp_class_register
 #include "platform.h"             // plat_path_is_file (exclusive-create probe)
@@ -136,6 +138,9 @@ struct StreamState
     int32_t        textEncoding; // 0=UTF8 (default), 1=UTF16LE, 2=UTF16BE (reader BOM)
     bool           appendMode;  // kFile opened "ab": append-start guards live
     int64_t        appendStart; // the EOF position captured at open
+    bool           isAsync;     // FileOptions.Asynchronous was passed at ctor
+    std::string    pathNameUtf8;// the path passed at ctor (get_Name), UTF-8;
+                                // empty for MemoryStream / unnamed streams
     // P2(5) StreamWriter(path,bool,Encoding): the TEXT encoder the writer
     // applies to Write(string)/WriteLine(string) -- 0=UTF-8, 1=UTF-16LE,
     // 2=ASCII. Independent of textEncoding (which is the READER's BOM/encoding
@@ -667,6 +672,18 @@ il2cpp_stream_t il2cpp_stream_file_open(Il2CppObject* path, int32_t mode)
     s->capacity = 0;
     s->canRead = (baseMode == 0 || baseMode == 3 || baseMode == 4);
     s->canWrite = (baseMode != 0);
+    // net48's capability flags follow FileAccess, not the fopen mode: a
+    // FileAccess.Write stream opened on an existing file still reports
+    // CanRead == false (probe: File.Open(p, Open, Write) -> r=False w=True;
+    // Read -> r=True w=False; ReadWrite -> both true). The fopen "r+b"
+    // fallback for Write+Open/OpenOrCreate (baseMode 3) does not widen the
+    // MANAGED capability, so narrow it for the write-only shapes. The byte
+    // READ/WRITE guards keep consulting canRead/canWrite, so a write-only
+    // stream stays unreadable through the byte API too.
+    if (mode == 3 && s->canRead)
+    {
+        s->canRead = false; // Write + Open / OpenOrCreate (baseMode 3)
+    }
     s->canSeek = true; // net48 probe: even append-mode FileStream reports
                        // CanSeek=true (only write placement differs -- "ab"
                        // writes land at end-of-file regardless of the position)
@@ -1615,7 +1632,9 @@ void StreamTableEnsureReady()
         return;
     }
     g_streamTableArmed = true;
-    for (int32_t i = kMaxStreamSlots - 1; i >= 0; --i)
+    // Slot 0 is intentionally never handed out: a zero-initialized stream
+    // object (handle == 0) must read as "no live handle" rather than as slot 0.
+    for (int32_t i = kMaxStreamSlots - 1; i >= 1; --i)
     {
         g_streamFree[g_streamFreeCount++] = i;
     }
@@ -2004,7 +2023,8 @@ int64_t BinaryRemaining(StreamState* s)
 namespace
 {
 void FileStreamCtorCommon(Il2CppObject* self, Il2CppObject* path,
-                          int32_t fileMode, int32_t fileAccess)
+                          int32_t fileMode, int32_t fileAccess,
+                          int32_t fileOptions)
 {
     if (path == nullptr)
     {
@@ -2023,20 +2043,60 @@ void FileStreamCtorCommon(Il2CppObject* self, Il2CppObject* path,
     const int32_t mode = StreamTranslateFileMode(fileMode, fileAccess);
     if (mode < 0)
     {
-        // net48 compatibility matrix violation (e.g. FileMode.Create with
-        // FileAccess.Read, or FileMode.Append with FileAccess.ReadWrite).
         il2cpp_throw_argument_exception(
             "The FileMode/FileAccess combination is not supported.");
     }
-    // The handle layer opens with the platform-correct dual path (_wfopen on
-    // Windows, UTF-8 fopen elsewhere -- the WIN32/POSIX file-open contract).
     il2cpp_stream_t state = il2cpp_stream_file_open(path, mode);
     if (state == nullptr)
     {
         il2cpp_throw_new(kStreamFileNotFoundChain,
             "Could not find the file or directory.");
     }
+    // Allocate the registry slot FIRST so StreamStateOf(self) can find the
+    // fresh state. The managed object is zero-initialized (handle=0), and slot
+    // 0 may already be occupied by a live stream -- reading StreamStateOf
+    // before allocating would return a stale entry.
     AsStream(self)->handle = StreamHandleAlloc(state);
+    StreamState* s = StreamStateOf(self);
+    if (s == nullptr)
+    {
+        s = new StreamState();
+        s->kind = StreamState::Kind::kFile;
+        s->fp = nullptr;
+        s->buf = nullptr;
+        s->pos = 0;
+        s->length = 0;
+        s->capacity = 0;
+        s->bufOwned = false;
+        s->externalArray = nullptr;
+        s->exposable = false;
+        s->expandable = true;
+        s->canRead = true;
+        s->canWrite = true;
+        s->canSeek = true;
+        s->refCount = 0;
+        s->closed = false;
+        s->pendingCount = 0;
+        s->textEncoding = 0;
+        s->appendMode = false;
+        s->appendStart = 0;
+        s->writerEncoding = 0;
+        s->writerBomPending = false;
+        s->pendingChar = -1;
+        s->fileReadAfterWrite = false;
+        s->fileAtEof = false;
+    }
+    s->isAsync = (fileOptions & 0x40000000) != 0; // FileOptions.Asynchronous
+    // net48's capability flags follow FileAccess, not the fopen offset mode:
+    // FileAccess.Write + OpenOrCreate still reports CanRead == false while
+    // FileAccess.ReadWrite keeps both true. The open()/mode translation
+    // collapses Write and ReadWrite onto the same "w+b" fopen mode (mode 3),
+    // so the managed capability must be re-derived from the authoritative
+    // FileAccess argument here (wave2probe fs2_4: 2-arg ctor defaults to
+    // ReadWrite -> CanRead stays true; File.Open(p, Open, Write) -> false).
+    s->canRead = (fileAccess == 1 || fileAccess == 3);
+    s->canWrite = (fileAccess == 2 || fileAccess == 3);
+    s->pathNameUtf8 = CsToUtf8(path);
 }
 } // namespace
 
@@ -2045,7 +2105,7 @@ void icall_stream_file_ctor(Il2CppObject* self, Il2CppObject* path,
 {
     ThrowIfNullReceiver(self);
     il2cpp::il2cpp_stream_register_classes();
-    FileStreamCtorCommon(self, path, fileMode, fileAccess);
+    FileStreamCtorCommon(self, path, fileMode, fileAccess, 0);
 }
 
 //-----------------------------------------------------------------------------
@@ -2062,7 +2122,7 @@ void icall_stream_file_ctor2(Il2CppObject* self, Il2CppObject* path,
     ThrowIfNullReceiver(self);
     il2cpp::il2cpp_stream_register_classes();
     const int32_t fileAccess = (fileMode == 6) ? 2 : 3; // Append -> Write, else ReadWrite
-    FileStreamCtorCommon(self, path, fileMode, fileAccess);
+    FileStreamCtorCommon(self, path, fileMode, fileAccess, 0);
 }
 
 void icall_stream_memory_ctor(Il2CppObject* self)
@@ -4361,6 +4421,311 @@ int32_t icall_binary_read_char(Il2CppObject* self)
     return static_cast<int32_t>(0xD800 + (v >> 10));
 }
 
+//------------------------------------------------------------------------------
+// BinaryReader.Read / PeekChar / ReadBytes / ReadChars (轮203).
+//
+// net48 (binaryreader.cs): Read() decodes ONE character through the reader's
+// encoding decoder and returns it as an int (EOF -> -1). Read(char[],index,
+// count) / ReadChars(count) run InternalReadChars: decode until the buffer is
+// full or EOF; return the number of chars actually read. ReadBytes(count) reads
+// up to count bytes, trimming the array on a short read. PeekChar reads one
+// char and restores the position (a non-seekable stream -> -1).
+//
+// This runtime's BinaryReader wraps a StreamState and the encoding is fixed to
+// UTF-8 (the ctor's Encoding argument is recorded but the decode path is the
+// same UTF-8 decoder the ReadChar icall uses -- the model has no per-reader
+// encoding page). The pendingChar stash gives the astral-surrogate
+// statefulness; Read/ReadChars consume it first, exactly as ReadChar does.
+//------------------------------------------------------------------------------
+
+namespace {
+
+// Decode one UTF-8 scalar from the stream into 'out' (a single UTF-16 unit),
+// mirroring icall_binary_read_char's consumption rules. Returns false at EOF.
+bool BinaryReadOneUnit(StreamState* s, int32_t& out)
+{
+    if (s->pendingChar >= 0)
+    {
+        out = s->pendingChar;
+        s->pendingChar = -1;
+        return true;
+    }
+    uint8_t lead = 0;
+    if (!BinaryReadBytes(s, &lead, 1))
+    {
+        return false;
+    }
+    if (lead < 0x80)
+    {
+        out = lead;
+        return true;
+    }
+    int32_t need = 0;
+    uint32_t cp = 0;
+    if ((lead & 0xE0) == 0xC0)
+    {
+        need = 1;
+        cp = static_cast<uint32_t>(lead & 0x1Fu) << 6;
+    }
+    else if ((lead & 0xF0) == 0xE0)
+    {
+        need = 2;
+        cp = static_cast<uint32_t>(lead & 0x0Fu) << 12;
+    }
+    else if ((lead & 0xF8) == 0xF0)
+    {
+        need = 3;
+        cp = static_cast<uint32_t>(lead & 0x07u) << 18;
+    }
+    else
+    {
+        out = 0xFFFD;
+        return true;
+    }
+    uint8_t cont[3] = { 0, 0, 0 };
+    int32_t nread = 0;
+    bool ok = true;
+    for (int32_t i = 0; i < need; ++i)
+    {
+        if (!BinaryReadBytes(s, &cont[i], 1))
+        {
+            ok = false;
+            break;
+        }
+        ++nread;
+        if (!IsContinuationByte(cont[i]))
+        {
+            ok = false;
+            break;
+        }
+    }
+    if (!ok)
+    {
+        int32_t back[3];
+        for (int32_t i = 0; i < nread; ++i)
+        {
+            back[i] = cont[i];
+        }
+        StreamUnread(s, back, nread);
+        out = 0xFFFD;
+        return true;
+    }
+    for (int32_t i = 0; i < need; ++i)
+    {
+        cp |= static_cast<uint32_t>(cont[i] & 0x3Fu) << (6 * (need - 1 - i));
+    }
+    if (need == 1)
+    {
+        out = (cp >= 0x80) ? static_cast<int32_t>(cp) : 0xFFFD;
+        return true;
+    }
+    if (need == 2)
+    {
+        out = (cp >= 0x800 && (cp < 0xD800 || cp > 0xDFFF))
+            ? static_cast<int32_t>(cp) : 0xFFFD;
+        return true;
+    }
+    if (cp < 0x10000 || cp > 0x10FFFF)
+    {
+        out = 0xFFFD;
+        return true;
+    }
+    const uint32_t v = cp - 0x10000;
+    s->pendingChar = static_cast<int32_t>(0xDC00 + (v & 0x3FFu));
+    out = static_cast<int32_t>(0xD800 + (v >> 10));
+    return true;
+}
+
+} // namespace
+
+// int Read(): one decoded character (EOF -> -1).
+int32_t icall_binary_read(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return -1;
+    int32_t unit = 0;
+    if (!BinaryReadOneUnit(s, unit))
+    {
+        return -1;
+    }
+    return unit;
+}
+
+// int PeekChar(): read one char, then restore the position. A non-seekable
+// stream answers -1 (net48). The pushback ring carries the lookahead.
+int32_t icall_binary_peek_char(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return -1;
+    if (!s->canSeek)
+    {
+        return -1;
+    }
+    const int64_t posSav = il2cpp_stream_get_position(s);
+    int32_t unit = 0;
+    if (!BinaryReadOneUnit(s, unit))
+    {
+        // Restore before returning -1 so a failed peek does not consume.
+        il2cpp_stream_set_position(s, posSav);
+        return -1;
+    }
+    il2cpp_stream_set_position(s, posSav);
+    return unit;
+}
+
+// int Read(byte[] buffer, int index, int count): read up to count bytes into
+// the buffer window; returns the number read. net48 validates (buffer null ->
+// ArgumentNullException; negative index/count -> ArgumentOutOfRangeException;
+// window beyond the array -> ArgumentException).
+int32_t icall_binary_read_bytes_window(Il2CppObject* self, Il2CppArray* buffer,
+                                       int32_t index, int32_t count)
+{
+    ThrowIfNullReceiver(self);
+    if (buffer == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("buffer");
+        return 0;
+    }
+    ThrowIfRangeInvalid(buffer, index, count);
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return 0;
+    if (count == 0)
+    {
+        return 0;
+    }
+    // ReadAtLeast semantics with throwOnEndOfStream:false -- a short read
+    // simply returns fewer bytes.
+    int32_t got = 0;
+    while (got < count)
+    {
+        const int32_t r = il2cpp_stream_read(
+            s, reinterpret_cast<char*>(buffer->data) + index + got, count - got);
+        if (r <= 0)
+        {
+            break;
+        }
+        got += r;
+    }
+    return got;
+}
+
+// byte[] ReadBytes(int count): a NEW byte[] holding the bytes read (trimmed on
+// a short read). count < 0 -> ArgumentOutOfRangeException; count == 0 -> empty.
+Il2CppObject* icall_binary_read_bytes(Il2CppObject* self, int32_t count)
+{
+    ThrowIfNullReceiver(self);
+    if (count < 0)
+    {
+        il2cpp_throw_argument_out_of_range_exception("count",
+            "count must be a non-negative value");
+        return nullptr;
+    }
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return nullptr;
+    if (count == 0)
+    {
+        return reinterpret_cast<Il2CppObject*>(
+            il2cpp_array_new(nullptr, 1, false, 0));
+    }
+    Il2CppArray* arr = il2cpp_array_new(nullptr, 1, false, count);
+    int32_t got = 0;
+    while (got < count)
+    {
+        const int32_t r = il2cpp_stream_read(
+            s, reinterpret_cast<char*>(arr->data) + got, count - got);
+        if (r <= 0)
+        {
+            break;
+        }
+        got += r;
+    }
+    if (got == count)
+    {
+        return reinterpret_cast<Il2CppObject*>(arr);
+    }
+    // Short read: trim to the bytes actually read.
+    Il2CppArray* trimmed = il2cpp_array_new(nullptr, 1, false, got);
+    if (got > 0)
+    {
+        std::memcpy(trimmed->data, arr->data, static_cast<size_t>(got));
+    }
+    return reinterpret_cast<Il2CppObject*>(trimmed);
+}
+
+// int Read(char[] buffer, int index, int count): decode into the window until
+// it is full or EOF; returns the number of chars written. Same validation as
+// the byte window.
+int32_t icall_binary_read_chars_window(Il2CppObject* self, Il2CppArray* buffer,
+                                        int32_t index, int32_t count)
+{
+    ThrowIfNullReceiver(self);
+    if (buffer == nullptr)
+    {
+        il2cpp_throw_argument_null_exception("buffer");
+        return 0;
+    }
+    ThrowIfRangeInvalid(buffer, index, count);
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return 0;
+    auto* dst = reinterpret_cast<char16_t*>(buffer->data) + index;
+    int32_t total = 0;
+    while (total < count)
+    {
+        int32_t unit = 0;
+        if (!BinaryReadOneUnit(s, unit))
+        {
+            break;
+        }
+        dst[total++] = static_cast<char16_t>(unit);
+    }
+    return total;
+}
+
+// char[] ReadChars(int count): a NEW char[] with the decoded characters,
+// trimmed on EOF. count < 0 -> ArgumentOutOfRangeException; count == 0 -> empty.
+Il2CppObject* icall_binary_read_chars(Il2CppObject* self, int32_t count)
+{
+    ThrowIfNullReceiver(self);
+    if (count < 0)
+    {
+        il2cpp_throw_argument_out_of_range_exception("count",
+            "count must be a non-negative value");
+        return nullptr;
+    }
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return nullptr;
+    if (count == 0)
+    {
+        return reinterpret_cast<Il2CppObject*>(
+            il2cpp_array_new(nullptr, sizeof(char16_t), false, 0));
+    }
+    Il2CppArray* arr = il2cpp_array_new(nullptr, sizeof(char16_t), false, count);
+    auto* dst = reinterpret_cast<char16_t*>(arr->data);
+    int32_t total = 0;
+    while (total < count)
+    {
+        int32_t unit = 0;
+        if (!BinaryReadOneUnit(s, unit))
+        {
+            break;
+        }
+        dst[total++] = static_cast<char16_t>(unit);
+    }
+    if (total == count)
+    {
+        return reinterpret_cast<Il2CppObject*>(arr);
+    }
+    Il2CppArray* trimmed = il2cpp_array_new(nullptr, sizeof(char16_t), false, total);
+    if (total > 0)
+    {
+        std::memcpy(trimmed->data, arr->data,
+                    static_cast<size_t>(total) * sizeof(char16_t));
+    }
+    return reinterpret_cast<Il2CppObject*>(trimmed);
+}
+
 Il2CppObject* icall_binary_read_string(Il2CppObject* self)
 {
     ThrowIfNullReceiver(self);
@@ -4399,6 +4764,270 @@ Il2CppObject* icall_binary_read_string(Il2CppObject* self)
     std::vector<char> bytes(static_cast<size_t>(len));
     if (BinaryThrowEndOfStream(BinaryReadBytes(s, bytes.data(), static_cast<int32_t>(len)))) return nullptr;
     return Utf8ToCs(bytes.data(), bytes.size());
+}
+
+// File factory surface (轮 106): the nine System.IO.File static members whose
+// net48 bodies are pure forwards to a FileStream / StreamReader / StreamWriter
+// ctor (Reference Source file.cs:29-132,643-646):
+//
+//   CreateText(path)      => new StreamWriter(path, append:false)
+//   AppendText(path)      => new StreamWriter(path, append:true)
+//   OpenText(path)        => new StreamReader(path)
+//   Create(path[,bufferSize[,options]]) => new FileStream(path, Create,
+//                                  ReadWrite, FileShare.None[, bufferSize])
+//   Open(path, mode[,access[,share]])   => new FileStream(path, mode, access,
+//                                  share[, ...])
+//   OpenRead(path)        => new FileStream(path, Open, Read, FileShare.Read)
+//   OpenWrite(path)       => new FileStream(path, OpenOrCreate, Write,
+//                                  FileShare.None)
+//
+// Each factory ALLOCATES the object (the transpiler's static call has no
+// newobj of its own) and runs the same ctor path the transpiled `new` would,
+// so the throw-chain contract is inherited rather than duplicated. The dropped
+// arguments (bufferSize / FileOptions / FileShare / FileSecurity) do not change
+// the bytes or the open mode on this runtime -- the same simplification as the
+// FileStream ctor family (il2cpp_streamio.h).
+namespace {
+
+Il2CppObject* FileOpenFactory(Il2CppObject* path, int32_t fileMode,
+                              int32_t fileAccess)
+{
+    il2cpp::il2cpp_stream_register_classes();
+    Il2CppObject* obj = il2cpp_object_new(&System_IO_FileStream_class);
+    FileStreamCtorCommon(obj, path, fileMode, fileAccess, 0);
+    return obj;
+}
+
+Il2CppObject* FileTextFactory(Il2CppObject* path, bool reader, bool append)
+{
+    il2cpp::il2cpp_stream_register_classes();
+    Il2CppObject* obj = il2cpp_object_new(
+        reader ? &System_IO_StreamReader_class : &System_IO_StreamWriter_class);
+    if (reader)
+    {
+        icall_stream_reader_path_ctor(obj, path);
+    }
+    else if (append)
+    {
+        icall_stream_writer_path_append_ctor(obj, path, 1);
+    }
+    else
+    {
+        icall_stream_writer_path_ctor(obj, path);
+    }
+    return obj;
+}
+
+} // namespace
+
+Il2CppObject* icall_file_create_text(Il2CppObject* path)
+{
+    return FileTextFactory(path, false, false);
+}
+
+Il2CppObject* icall_file_append_text(Il2CppObject* path)
+{
+    return FileTextFactory(path, false, true);
+}
+
+Il2CppObject* icall_file_open_text(Il2CppObject* path)
+{
+    return FileTextFactory(path, true, false);
+}
+
+Il2CppObject* icall_file_open_read(Il2CppObject* path)
+{
+    return FileOpenFactory(path, 3 /* Open */, 1 /* Read */);
+}
+
+Il2CppObject* icall_file_open_write(Il2CppObject* path)
+{
+    return FileOpenFactory(path, 4 /* OpenOrCreate */, 2 /* Write */);
+}
+
+Il2CppObject* icall_file_create(Il2CppObject* path)
+{
+    return FileOpenFactory(path, 2 /* Create */, 3 /* ReadWrite */);
+}
+
+Il2CppObject* icall_file_open(Il2CppObject* path, int32_t fileMode)
+{
+    const int32_t access = (fileMode == 6 /* Append */) ? 2 : 3;
+    return FileOpenFactory(path, fileMode, access);
+}
+
+Il2CppObject* icall_file_open_access(Il2CppObject* path, int32_t fileMode,
+                                     int32_t fileAccess)
+{
+    return FileOpenFactory(path, fileMode, fileAccess);
+}
+
+Il2CppObject* icall_file_create_buffered(Il2CppObject* path, int32_t bufferSize)
+{
+    if (bufferSize <= 0)
+    {
+        il2cpp_throw_new_param_explicit(
+            "System.ArgumentOutOfRangeException,System.ArgumentOutOfRangeException,"
+            "System.SystemException,System.Exception",
+            "The buffer size is not valid.", "bufferSize", 1);
+    }
+    return FileOpenFactory(path, 2 /* Create */, 3 /* ReadWrite */);
+}
+
+//------------------------------------------------------------------------------
+// FileStream-only surface (the Stream base members are declared in the shared
+// Stream section above).
+//------------------------------------------------------------------------------
+
+// FileStream.Lock/Unlock -- state no-ops in the minimal model (net48's advisory
+// file locking is not modeled); both throw ObjectDisposedException on a closed
+// stream.
+void icall_stream_filestream_lock(Il2CppObject* self, int64_t position,
+                                  int64_t length)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return;
+    (void)position; (void)length;
+}
+
+// FileStream.Unlock(...) -- see Lock above.
+void icall_stream_filestream_unlock(Il2CppObject* self, int64_t position,
+                                    int64_t length)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return;
+    (void)position; (void)length;
+}
+
+// FileStream.FlushAsync(CancellationToken): completed Task under the minimal
+// model; CancellationToken dropped.
+Il2CppObject* icall_stream_filestream_flush_async(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return nullptr;
+    return icall_task_delay(0);
+}
+
+// FileStream.ReadAsync(byte[], int, int, CancellationToken): completed
+// Task<int> carrying the bytes read; CancellationToken dropped.
+Il2CppObject* icall_stream_filestream_read_async(Il2CppObject* self,
+    Il2CppArray* buffer, int32_t offset, int32_t count,
+    Il2CppObject* cancellationToken)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return icall_task_from_result(0);
+    int32_t read = icall_stream_read_bytes(self, buffer, offset, count);
+    return icall_task_from_result(read);
+}
+
+// FileStream.WriteAsync(byte[], int, int, CancellationToken): completed Task;
+// CancellationToken dropped.
+Il2CppObject* icall_stream_filestream_write_async(Il2CppObject* self,
+    Il2CppArray* buffer, int32_t offset, int32_t count,
+    Il2CppObject* cancellationToken)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return icall_task_delay(0);
+    icall_stream_write_bytes(self, buffer, offset, count);
+    return icall_task_delay(0);
+}
+
+// FileStream.CopyToAsync(Stream): completed Task; net48 delegates to CopyTo.
+Il2CppObject* icall_stream_filestream_copy_to_async(Il2CppObject* self,
+    Il2CppObject* destination)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return icall_task_delay(0);
+    icall_stream_copy_to(self, destination, 4096);
+    return icall_task_delay(0);
+}
+
+// FileStream.BeginRead/BeginWrite: completed Task carrier (minimal model:
+// synchronous completion).
+Il2CppObject* icall_stream_filestream_begin_read(Il2CppObject* self,
+    Il2CppArray* buffer, int32_t offset, int32_t count,
+    Il2CppObject* callback, Il2CppObject* state)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return icall_task_delay(0);
+    int32_t read = icall_stream_read_bytes(self, buffer, offset, count);
+    return icall_task_from_result(read);
+}
+
+Il2CppObject* icall_stream_filestream_begin_write(Il2CppObject* self,
+    Il2CppArray* buffer, int32_t offset, int32_t count,
+    Il2CppObject* callback, Il2CppObject* state)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (StreamThrowIfClosed(s)) return icall_task_delay(0);
+    icall_stream_write_bytes(self, buffer, offset, count);
+    return icall_task_delay(0);
+}
+
+// FileStream.EndRead(IAsyncResult): the Task result IS the bytes-read count.
+int32_t icall_stream_filestream_end_read(Il2CppObject* self,
+                                         Il2CppObject* asyncResult)
+{
+    ThrowIfNullReceiver(self);
+    if (asyncResult == nullptr)
+        il2cpp_throw_argument_null_exception("asyncResult");
+    return icall_task_get_result(asyncResult);
+}
+
+// FileStream.EndWrite(IAsyncResult): void on success.
+void icall_stream_filestream_end_write(Il2CppObject* self,
+                                       Il2CppObject* asyncResult)
+{
+    ThrowIfNullReceiver(self);
+    if (asyncResult == nullptr)
+        il2cpp_throw_argument_null_exception("asyncResult");
+}
+
+// FileStream.get_Handle(): the registry index as an IntPtr (intptr_t).
+intptr_t icall_stream_filestream_get_handle(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (s == nullptr || s->closed) return 0;
+    return (intptr_t)AsStream(self)->handle;
+}
+
+// FileStream.get_IsAsync(): true when FileOptions.Asynchronous was passed.
+int32_t icall_stream_filestream_get_is_async(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    return (s != nullptr && s->isAsync) ? 1 : 0;
+}
+
+// FileStream.get_Name(): the path passed at construction.
+Il2CppObject* icall_stream_filestream_get_name(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (s == nullptr || s->pathNameUtf8.empty())
+        return reinterpret_cast<Il2CppObject*>(il2cpp_string_new(nullptr, 0));
+    return reinterpret_cast<Il2CppObject*>(
+        il2cpp_string_new_from_utf8(s->pathNameUtf8.c_str()));
+}
+
+// FileStream.get_SafeFileHandle(): a SafeFileHandle object wrapping the handle
+// registry index (ref-counted side table).
+Il2CppObject* icall_stream_filestream_get_safe_file_handle(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* s = StreamStateOf(self);
+    if (s == nullptr || s->closed)
+        return icall_safehandle_create_invalid();
+    return icall_safehandle_create();
 }
 
 }} // namespace il2cpp::runtime

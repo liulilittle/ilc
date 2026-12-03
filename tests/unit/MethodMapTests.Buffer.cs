@@ -164,18 +164,19 @@ public class MethodMapBufferTests
         Assert.Contains("LOUD whitelist (net48 has no such overload)", ex.Message);
     }
     //--------------------------------------------------------------------------
-    // Unknown member -- dispatch miss falls back to the generated-name path
-    // (the manual's "unwired members return null" contract).
+    // Unknown member -- a dispatch miss is a LOUD whitelist rejection, never a
+    // generated-name phantom (System.Buffer is an internal ICALL/QCall owner:
+    // the AOT model has no runtime surface for it, so emitting a generated
+    // symbol would only fail at C++ link time far from the cause).
     //--------------------------------------------------------------------------
     [Fact]
-    public void Resolve_Buffer_UnknownMember_FallsBackToGeneratedName()
+    public void Resolve_Buffer_UnknownMember_IsLoudWhitelist()
     {
-        var (_, _) = Synthesize("Future", new byte[] { 0x00, 0x01, 0x08, 0x08 });
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveBuffer("Future", new byte[] { 0x00, 0x01, 0x08, 0x08 }));
 
-        var resolved = ResolveBuffer("Future", new byte[] { 0x00, 0x01, 0x08, 0x08 });
-
-        Assert.StartsWith("System_Buffer_Future_", resolved.CppName);
-        Assert.True(resolved.ReturnsValue);
+        Assert.Contains("System.Buffer::Future", ex.Message);
+        Assert.Contains("not wired in M5", ex.Message);
     }
 
     //--------------------------------------------------------------------------

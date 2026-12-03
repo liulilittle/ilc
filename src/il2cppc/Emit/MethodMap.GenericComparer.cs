@@ -62,6 +62,24 @@ public static partial class MethodRefResolver
                     _ => I($"il2cpp::runtime::icall_equality_comparer_{rkind}_equals", 2, true, false, true,
                         rkind == "int" ? new[] { "", "i", "i" } : new[] { "", "", "" }),
                 };
+            case "GetHashCode":
+                // EqualityComparer`1<T>.GetHashCode(T) -- net48 returns the
+                // ELEMENT's own hash (the value-type/boxed hash table in
+                // il2cpp_value_semantics.h): int32 the value, int64 low^high,
+                // double HashDouble, string ordinal content. Same
+                // tracked-receiver discipline as Equals above: an untracked
+                // receiver may hold a CUSTOM comparer whose override must not
+                // be silently replaced (stays P26 loud).
+                if (count != 1) return null;
+                var hkind = ExactEqKind(receiverType);
+                if (hkind == null) return null;
+                return hkind switch
+                {
+                    "int" => I("il2cpp::runtime::icall_int32_get_hash_code", 1, true, false, true, new[] { "", "i" }),
+                    "long" => I("il2cpp::runtime::icall_int64_get_hash_code", 1, true, false, true, new[] { "", "l" }),
+                    "double" => I("il2cpp::runtime::icall_double_get_hash_code", 1, true, false, true, new[] { "", "d" }),
+                    _ => I("il2cpp::runtime::icall_object_get_hash_code", 1, true, false, true, new[] { "", "" }),
+                };
             default:
                 return null;
         }

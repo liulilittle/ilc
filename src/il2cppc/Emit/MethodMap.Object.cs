@@ -49,6 +49,19 @@ public static partial class MethodRefResolver
             case "System.Object":
                 if (name == "GetType")
                     return I("il2cpp::runtime::icall_object_get_type", 0, true, true, true);
+                // b8sortcmp (Jo3): Object::ToString on an UNTRACKED receiver
+                // -- an object[] element (`(a[i] ?? "null") + ...`; the
+                // ldelem.ref result's runtime type is erased by the object[]
+                // store, so no receiver hint survives). net48 dispatches
+                // `this.ToString()` VIRTUALLY; a hint-less object.ToString()
+                // is legal and must NOT be a receiver-gated LOUD.
+                // il2cpp_object_to_string is itself a klass dispatch
+                // (valuesemantics.cpp resolves the receiver's actual override
+                // at runtime), so the hint-less arm is semantically exact. A
+                // TRACKED receiver keeps the specific arms below (String/Uri/
+                // AppDomain/StringWriter/Match/boxed primitives ...).
+                if (name == "ToString" && ps.Length == 0 && receiverType == null)
+                    return I("il2cpp::runtime::icall_object_to_string", 0, true, true, true);
                 if (name == "Equals" && ps.Length == 1)
                 {
                     // .NET Delegate.Equals is STRUCTURAL (same target + method per
@@ -136,6 +149,27 @@ public static partial class MethodRefResolver
                 // (a BOXED Guid keeps the klass dispatch).
                 if (name == "ToString" && receiverType == "System.Guid" && receiverIsAddress)
                     return I("il2cpp::il2cpp_guid_to_string", 0, true, true, true, new[] { "g" });
+                // P25d/probe-kvp: KeyValuePair`2<T,U>` ToString on an address
+                // receiver (ldloca + constrained. KeyValuePair`2<T,U> + callvirt
+                // Object::ToString) -- render "{key, value}" using the dictsi/
+                // dictgen KVP holder object. boxed receivers keep the klass
+                // dispatch path below (icall_object_to_string).
+                // P25d/probe-kvp: KeyValuePair`2<string,int> ToString -- dictsi
+                // holder (Il2CppObject*, get_Current returns the holder). Render
+                // "{key, value}" using icall_kvp_si_to_string. boxed receivers keep
+                // the klass dispatch path below (icall_object_to_string).
+                if (name == "ToString" && ps.Length == 0)
+                {
+                    if (receiverType == "System.Collections.Generic.KeyValuePair`2_string_int"
+                        || receiverType == "System.Collections.Generic.KeyValuePair`2")
+                        return I("il2cpp::il2cpp_kvp_si_to_string", 0, true, true, true, new[] { "" });
+                    if (receiverType == "System.Collections.Generic.KeyValuePair`2_int_string")
+                        return I("il2cpp::il2cpp_kvp_gen_int_string_to_string", 0, true, true, true, new[] { "" });
+                    if (receiverType == "System.Collections.Generic.KeyValuePair`2_int_int")
+                        return I("il2cpp::il2cpp_kvp_int_int_to_string", 0, true, true, true, new[] { "" });
+                    if (receiverType == "System.Collections.Generic.KeyValuePair`2_string_string")
+                        return I("il2cpp::il2cpp_kvp_ss_to_string", 0, true, true, true, new[] { "" });
+                }
                 if (name == "GetHashCode" && receiverType == "System.TimeSpan" && receiverIsAddress)
                     return I("il2cpp::runtime::icall_timespan_get_hash_code", 0, true, false, true, new[] { "deref:ts" });
                 if (name == "GetHashCode" && receiverType == "System.Version")
@@ -178,6 +212,16 @@ public static partial class MethodRefResolver
                     return I("il2cpp::runtime::icall_stringbuilder_to_string", 0, true, true, true);
                 if (name == "ToString" && receiverType == "System.Version")
                     return I("il2cpp::runtime::icall_version_to_string", 0, true, true, true);
+                // 轮 121: csc emits `t.GetHashCode()` on a Thread receiver as
+                // callvirt System.Object::GetHashCode (the MemberRef parent is
+                // Object -- ildasm on probe-thread121), so the Thread arm is
+                // never reached. net48 Thread.GetHashCode == ManagedThreadId
+                // (measured main 1/1, workers 3/3,4/4; diffthread004 pins the
+                // raw ids), so a tracked Thread receiver routes to the same
+                // managedId read. MUST precede the receiver-agnostic default
+                // arm below (it would otherwise answer first).
+                if (name == "GetHashCode" && ps.Length == 0 && receiverType == "System.Threading.Thread")
+                    return I("il2cpp::runtime::icall_threadobj_get_managed_thread_id", 0, true, false, true);
                 // M5 wiring: Object.GetHashCode virtual dispatch (value_semantics).
                 if (name == "GetHashCode" && ps.Length == 0)
                     return I("il2cpp::runtime::icall_object_get_hash_code", 0, true, false, true);
@@ -234,15 +278,51 @@ public static partial class MethodRefResolver
                 // numeric family the emitter can box (CodeGenerator box_ switch);
                 // their value formatting lands in the runtime task (valuesemantics.cpp
                 // klass-name fallback) -- the wiring maps the available icall now.
-                if (name == "ToString" && ps.Length == 0 && receiverType is "System.Int32" or "System.Int64"
-                    or "System.UInt64" or "System.Boolean" or "System.Double" or "System.Single"
+                if (name == "ToString" && ps.Length == 0 && !receiverIsAddress && receiverType is "System.Int32" or "System.Int64"
+                    or "System.UInt32" or "System.UInt64" or "System.Boolean" or "System.Double" or "System.Single"
                     or "System.Char" or "System.Byte" or "System.SByte" or "System.Int16" or "System.UInt16"
                     or "System.String" or "System.Object"
+                    // boxwire3: a BOXED DateTime/TimeSpan/Guid reaches
+                    // Object::ToString through `string.Format("{0}", dt)` /
+                    // `((object)dt).ToString()` / a List<object> element. The
+                    // hint-less first fold pass tracks the receiver as the
+                    // VALUE type (receiverType == "System.DateTime"), so the
+                    // listing here routes the tracked boxed value to the
+                    // klass dispatch (valuesemantics.cpp icall_object_to_string
+                    // DateTime/TimeSpan/Guid arms -- the same text net48
+                    // prints; the exact-object ToString arms below keep the
+                    // direct icalls for the tracked non-boxed receivers).
+                    // BOXED-only (!receiverIsAddress): an ldloca ADDRESS receiver
+                    // must NOT route here (the constrained-folds keep the
+                    // value-width icalls) -- the klass dispatch would read the
+                    // boxed OBJECT as the payload.
+                    or "System.DateTime" or "System.TimeSpan" or "System.Guid"
                     // decimal-domain T3: a BOXED decimal receiver formats
                     // through icall_object_to_string (the valuesemantics.cpp
                     // klass dispatch; the System.Decimal arm lands with T2).
                     or "System.Decimal")
                     return I("il2cpp::runtime::icall_object_to_string", 0, true, true, true);
+                // convtostr1: a boxed Nullable`1<T> receiver (the Nullable
+                // boxed-object representation -- `int? ni = 5; ni.ToString()`:
+                // csc emits `box Nullable`1<int>` and the receiver tracks as
+                // "System.Nullable`1_int"). il2cpp_nullable_to_string handles
+                // both shapes (empty object slot -> "" ; else the underlying
+                // value's klass dispatch) exactly like net48. A VALUE-slot
+                // (address) Nullable receiver keeps the constrained fold's
+                // "nullable:<T>" marker arm.
+                if (name == "ToString" && ps.Length == 0
+                    && receiverType != null && receiverType.StartsWith("System.Nullable`1", StringComparison.Ordinal))
+                    return I("il2cpp::runtime::il2cpp_nullable_to_string", 0, true, true, true);
+                // boxdeep2 (GAP-2): `o.GetType().ToString()` -- GetType's
+                // il2cpp_object_get_type returns the FULL-name string and the
+                // fold tracks the receiver as "System.Type". The TryMapReflect
+                // ToString identity (MethodMap.Type.cs:591, the full-name
+                // STRING model -- Type value IS its full name) applies exactly;
+                // the callvirt routes here (owner System.Object) so the Type
+                // receiver needs an Object-arm identity too.
+                if (name == "ToString" && ps.Length == 0 && receiverType == "System.Type")
+                    return new ResolvedMethod(ResolvedMethod.IdentityMarker, 0, false, true, true, Array.Empty<bool>(), true,
+                        ReturnTypeName: "System.String");
                 // netcase (M7R2): IPAddress.Parse(s).ToString() -- the parse
                 // result is an ip4 VALUE slot (uint8_t[4], ReturnTypeName
                 // tracked from the Parse mapping), and the callvirt routes
@@ -258,6 +338,16 @@ public static partial class MethodRefResolver
                 // base, so the receiver hint routes it here.
                 if (name == "ToString" && ps.Length == 0 && receiverType == "System.DateTimeOffset")
                     return I("il2cpp::runtime::icall_dtoffset_to_string", 0, true, true, true, new[] { "deref:dto" });
+                // constrained DateTime/TimeSpan ToString (dtoffset precedent):
+                // `ldloca; constrained. System.DateTime; callvirt ToString` --
+                // the receiver is the ADDRESS of the value slot. The boxed
+                // whitelist above is !receiverIsAddress-gated, so this ADDRESS
+                // shape needs its own arm (the resolver otherwise falls to the
+                // receiver-gated LOUD). Deref to the VALUE the icall takes.
+                if (name == "ToString" && ps.Length == 0 && receiverIsAddress && receiverType == "System.DateTime")
+                    return I("il2cpp::runtime::icall_datetime_to_string", 0, true, true, true, new[] { "deref:dt" });
+                if (name == "ToString" && ps.Length == 0 && receiverIsAddress && receiverType == "System.TimeSpan")
+                    return I("il2cpp::runtime::icall_timespan_to_string", 0, true, true, true, new[] { "deref:ts" });
                 // P17 biginteger: BigInteger.ToString() -- the receiver is an
                 // ldloca ADDRESS of an 8-byte value slot; deref to the struct
                 // VALUE (the icall takes it by value).
@@ -315,16 +405,103 @@ public static partial class MethodRefResolver
                 if (name == "ToString" && count == 1 && IsPrimitiveToStringReceiver(receiverType))
                     return I("il2cpp::runtime::icall_object_to_string", 1, true, true, true,
                         new[] { "", "drop" });
-                // convic1: ((IConvertible)boxedInt32).ToInt32(provider). The
-                // receiver is the boxed Int32 (receiverType tracks the box
-                // source); unbox it at the call site and apply the net48
-                // identity. The IFormatProvider argument is ignored ("drop").
-                // Other receivers are NOT wired here: their net48 conversions
-                // are checked/rounded and would need dedicated icalls.
-                if (name == "ToInt32" && count == 1 && receiverType == "System.Int32")
+                // p0narrow3: `((IConvertible)boxedNarrow).ToString(provider)` --
+                // the castclass ERASES the box source in the tracked receiver
+                // (receiverType == "" here, the interface cast). The receiver is
+                // the unchanged BOXED object; icall_object_to_string dispatches
+                // by the actual klass and prints the plain decimal text (net48
+                // ignores the provider). BOXED-only (!receiverIsAddress), and
+                // gated to a tracked PRIMITIVE / erased-cast receiver: a USER
+                // type's IConvertible implementation is its own code (never
+                // routed to the boxed dispatch -- a silent wrong value), so a
+                // known user receiverType keeps the LOUD gap below.
+                if (name == "ToString" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == ""
+                        || receiverType == "System.IConvertible"
+                        || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_object_to_string", 1, true, true, true,
+                        new[] { "", "drop" });
+                // convic1: `((IConvertible)obj).ToInt32(provider)`. net48
+                // semantics for a boxed receiver is exactly
+                // Convert.ToInt32(Object) -- the boxed dispatch
+                // icall_convert_to_int32_obj (convert.cpp:1293, mirrors the
+                // statically-typed overloads: Int32 -> itself, double -> RNE
+                // round, string -> parse, decimal -> round). The castclass
+                // ERASES the box source (receiverType can arrive as ""), so
+                // the boxed receiver routes here ONLY when the tracked
+                // receiver is the erased cast / primitive -- a known USER type
+                // keeps the LOUD gap below (its IConvertible is own code).
+                if (name == "ToInt32" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == ""
+                        || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_convert_to_int32_obj", 1, true, false, true,
+                        new[] { "", "drop" });
+                // Same-shape IConvertible family (2026-11-28): the boxed
+                // dispatch covers every other primitive-facing member with an
+                // _obj icall -- net48's `((IConvertible)box).ToX(provider)` on a
+                // boxed primitive EXACTLY matches Convert.ToX(Object) (the same
+                // ClassifyBoxed dispatch in convert.cpp). Gated like ToInt32:
+                // boxed-only (!receiverIsAddress), tracked erased-cast /
+                // primitive receiver only -- a known USER type keeps the LOUD
+                // gap (its IConvertible implementation is its own code, never a
+                // silent wrong value). Return slots carry the value widths
+                // (int64 -> "l", double -> "d", float -> "d", decimal -> "dec",
+                // everything narrow -> "i").
+                if (name == "ToInt64" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == "" || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_convert_to_int64_obj", 1, true, false, true,
+                        new[] { "", "drop" }, "l");
+                if (name == "ToDouble" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == "" || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_convert_to_double_obj", 1, true, false, true,
+                        new[] { "", "drop" }, "d");
+                if (name == "ToSingle" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == "" || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_convert_to_single_obj", 1, true, false, true,
+                        new[] { "", "drop" }, "d");
+                if (name == "ToBoolean" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == "" || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_convert_to_bool_obj", 1, true, false, true,
+                        new[] { "", "drop" }, "i");
+                if (name == "ToChar" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == "" || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_convert_to_char_obj", 1, true, false, true,
+                        new[] { "", "drop" }, "i");
+                if (name == "ToByte" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == "" || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_convert_to_byte_obj", 1, true, false, true,
+                        new[] { "", "drop" }, "i");
+                if (name == "ToSByte" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == "" || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_convert_to_sbyte_obj", 1, true, false, true,
+                        new[] { "", "drop" }, "i");
+                if (name == "ToInt16" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == "" || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_convert_to_int16_obj", 1, true, false, true,
+                        new[] { "", "drop" }, "i");
+                if (name == "ToUInt16" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == "" || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_convert_to_uint16_obj", 1, true, false, true,
+                        new[] { "", "drop" }, "i");
+                if (name == "ToUInt32" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == "" || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_convert_to_uint32_obj", 1, true, false, true,
+                        new[] { "", "drop" }, "i");
+                if (name == "ToDecimal" && count == 1 && !receiverIsAddress
+                    && (receiverType == null || receiverType == "" || IsPrimitiveToStringReceiver(receiverType)))
+                    return I("il2cpp::runtime::icall_convert_to_decimal_obj", 1, true, false, true,
+                        new[] { "", "drop" }, "dec");
+                // An ADDRESS (value-lives-in-register) receiver is only valid
+                // for an Int32 source (the identity); anything else keeps the
+                // LOUD gap (never a silent wrong value).
+                if (name == "ToInt32" && count == 1 && receiverIsAddress
+                    && receiverType == "System.Int32")
                     return I("il2cpp::runtime::icall_iconvertible_to_int32", 1, true, false, true,
-                        new[] { receiverIsAddress ? "deref:i" : "unbox:i", "drop" });
-                return null;
+                        new[] { "deref:i" });
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no IConvertible surface): {owner}.{name} -- " +
+                    "the AOT synchronous-completion model has no IConvertible surface " +
+                    "[Reference Source mscorlib/system/iconvertible.cs]");
             case "System.IFormattable":
                 // P0-narrow (2026-10-22): IFormattable.ToString(string,
                 // IFormatProvider) -- `((IFormattable)sb).ToString("X", inv)`.
@@ -496,6 +673,30 @@ public static partial class MethodRefResolver
                 if (name == "get_ReflectedType" && count == 0)
                     return I("il2cpp::il2cpp_memberinfo_get_reflected_type", 0, true, true, true,
                         new[] { "" }, returnTypeName: "System.Type");
+                // RF-MEMBERINFO-BASE (轮200): the MemberInfo BASE owner's own
+                // callvirt surface. The derived owners (FieldInfo/MethodInfo/...)
+                // route through TryMapReflectionMember, which already wires the
+                // ==/!= operators (ordinal string equality on the member-VALUE
+                // string). The base owner routes here, so `a == b` on two
+                // MemberInfo-typed locals hits this arm with the MemberRef
+                // parent System.Reflection.MemberInfo (the --diag evidence:
+                // op_Equality ps=[0x12,0x12], ret=0x02).
+                if (name == "op_Equality" && ps.Length == 2)
+                    return I("il2cpp::runtime::icall_string_equals_static", 2, true, false, false);
+                if (name == "op_Inequality" && ps.Length == 2)
+                    return I("il2cpp::runtime::icall_type_op_inequality", 2, true, false, false);
+                // MemberInfo.Equals(object) -- reference equality in net48; the
+                // simplified member model makes a member VALUE its name string,
+                // so content identity is the ordinal comparison (--diag: ret
+                // 0x02 ps=[0x1C]).
+                if (name == "Equals" && ps.Length == 1 && ps[0] == 0x1C)
+                    return I("il2cpp::runtime::icall_boxed_equals_ext2", 1, true, false, true,
+                        new[] { "", "" });
+                // MemberInfo.GetHashCode() -- the Object default hash of the
+                // member-VALUE string (--diag: ret 0x08 ps=[]).
+                if (name == "GetHashCode" && ps.Length == 0)
+                    return I("il2cpp::runtime::icall_string_get_hash_code", 0, true, false, true,
+                        new[] { "" });
                 // RF-REFL: MemberInfo::get_Name on an UNTRACKED receiver. The
                 // typeof-chain get_BaseType fold stores the Type VALUE (the
                 // full-name string) into a local, but a StringConstExpr is not
@@ -511,7 +712,10 @@ public static partial class MethodRefResolver
                     return I("il2cpp::runtime::il2cpp_type_get_short_name", 0, true, true, true,
                         returnTypeName: "System.String", reresolveWithReceiver: true);
                 return null;
-            default: return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no Object surface): {owner}.{name} -- " +
+                "the AOT synchronous-completion model has no Object surface " +
+                "[Reference Source mscorlib/system/object.cs]");
         }
     }
 }

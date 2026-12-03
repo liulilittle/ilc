@@ -20,11 +20,15 @@
 #include "dictsi_obj.h"
 
 #include "dictgen.h"               // b5-gaps section 104: the gen-wrapper forward
+#include "genericcomparer_obj.h"   // 轮 132: il2cpp_equality_comparer_default_string
 #include "il2cpp_exception_ext.h" // il2cpp_throw_key_not_found_exception
+#include "il2cpp_format.h"         // icall_int32_to_string
 #include "il2cpp_gc.h"             // il2cpp_write_barrier
 #include "il2cpp_gcroot.h"         // GcRoot
 #include "il2cpp_object.h"         // il2cpp_object_new / il2cpp_class_register
 #include "il2cpp_string.h"
+#include "il2cpp_string_ext2.h"    // il2cpp_string_concat_2
+#include "il2cpp_value_semantics.h" // icall_object_to_string
 
 #include <cstddef>
 #include <cstdint>
@@ -55,6 +59,7 @@ Il2CppClass System_Collections_Generic_Dictionary_2_string_int_class = {
 };
 
 namespace {
+constexpr const char* kNonNegativeMessage = "Non-negative number required.";
 
 bool g_dictSIObjectRegistered = false;
 
@@ -144,6 +149,30 @@ Il2CppClass System_Collections_Generic_KeyValuePair_2_string_int_class = {
     0,                                   // interfaceCount
 };
 
+Il2CppClass System_Collections_Generic_KeyValuePair_2_int_int_class = {
+    "System.Collections.Generic.KeyValuePair`2<int,int>", // name
+    static_cast<int32_t>(sizeof(Il2CppDictKvpII)), // instanceSize
+    0u,                                  // refFieldBitmap: none (both int32)
+    0,                                   // refFieldCount
+    nullptr,                             // baseClass
+    nullptr,                             // vtable
+    0,                                   // vtableSize
+    nullptr,                             // interfaces
+    0,                                   // interfaceCount
+};
+
+Il2CppClass System_Collections_Generic_KeyValuePair_2_string_string_class = {
+    "System.Collections.Generic.KeyValuePair`2<string,string>", // name
+    static_cast<int32_t>(sizeof(Il2CppDictKvpSS)), // instanceSize
+    0b110u,                              // refFieldBitmap: slots 1+2 (key+value)
+    2,                                   // refFieldCount
+    nullptr,                             // baseClass
+    nullptr,                             // vtable
+    0,                                   // vtableSize
+    nullptr,                             // interfaces
+    0,                                   // interfaceCount
+};
+
 namespace {
 
 bool g_dictEnumRegistered = false;
@@ -153,6 +182,8 @@ void EnsureDictEnumRegistered()
     if (g_dictEnumRegistered) return;
     il2cpp_class_register(&System_Collections_Generic_Dictionary_2_Enumerator_string_int_class);
     il2cpp_class_register(&System_Collections_Generic_KeyValuePair_2_string_int_class);
+    il2cpp_class_register(&System_Collections_Generic_KeyValuePair_2_int_int_class);
+    il2cpp_class_register(&System_Collections_Generic_KeyValuePair_2_string_string_class);
     g_dictEnumRegistered = true;
 }
 
@@ -184,6 +215,46 @@ Il2CppClass* il2cpp_kvp_si_class()
 {
     EnsureDictEnumRegistered();
     return &System_Collections_Generic_KeyValuePair_2_string_int_class;
+}
+
+Il2CppClass* il2cpp_kvp_ii_class()
+{
+    EnsureDictEnumRegistered();
+    return &System_Collections_Generic_KeyValuePair_2_int_int_class;
+}
+
+Il2CppClass* il2cpp_kvp_ss_class()
+{
+    EnsureDictEnumRegistered();
+    return &System_Collections_Generic_KeyValuePair_2_string_string_class;
+}
+
+// P25d/probe-kvp: KeyValuePair<string,int>.ctor(string,int) -- write key/value
+// into the pre-allocated holder (zero-init already cleared the slot).
+void icall_kvp_si_init(Il2CppObject* self, Il2CppObject* key, int32_t value)
+{
+    ThrowIfNullReceiver(self);
+    auto* kvp = reinterpret_cast<Il2CppDictKvpSI*>(self);
+    kvp->key = reinterpret_cast<Il2CppString*>(key);
+    kvp->value = value;
+}
+
+// P25d/probe-kvp: KeyValuePair<int,int>.ctor(int,int).
+void icall_kvp_ii_init(Il2CppObject* self, int32_t key, int32_t value)
+{
+    ThrowIfNullReceiver(self);
+    auto* kvp = reinterpret_cast<Il2CppDictKvpII*>(self);
+    kvp->key = key;
+    kvp->value = value;
+}
+
+// P25d/probe-kvp: KeyValuePair<string,string>.ctor(string,string).
+void icall_kvp_ss_init(Il2CppObject* self, Il2CppObject* key, Il2CppObject* value)
+{
+    ThrowIfNullReceiver(self);
+    auto* kvp = reinterpret_cast<Il2CppDictKvpSS*>(self);
+    kvp->key = reinterpret_cast<Il2CppString*>(key);
+    kvp->value = reinterpret_cast<Il2CppString*>(value);
 }
 
 namespace runtime {
@@ -424,6 +495,156 @@ Il2CppArray* icall_dict_si_get_values(Il2CppObject* self)
     return il2cpp_dict_si_get_values(AsDict(self));
 }
 
+//------------------------------------------------------------------------------
+// 轮 132: ContainsValue(v) -- true when any stored value equals 'v' (VALUE
+// equality; the values are inline int32 so equality is the integer compare).
+// A null receiver throws NullReferenceException.
+//
+// The scan walks entries[0..count) skipping free slots (hashCode < 0) -- the
+// SAME traversal get_values uses, so ContainsValue and the Values snapshot
+// agree on which slots are live.
+//------------------------------------------------------------------------------
+bool icall_dict_si_contains_value(Il2CppObject* self, int32_t value)
+{
+    ThrowIfNullReceiver(self);
+    if (IsDictGenWrapper(self))
+    {
+        // The gen wrapper's values are BOXED carriers; a value-kind mismatch
+        // would need unboxing per family. The value families this round wires
+        // are the dictsi (inline int32) domain only; a gen wrapper call stays
+        // LOUD at the transpile tier (no mapping arm reaches here).
+        return false;
+    }
+    Il2CppDictSI* d = AsDict(self);
+    for (int32_t i = 0; i < d->count; ++i)
+    {
+        if (d->entries[i].hashCode < 0)
+        {
+            continue; // free slot
+        }
+        if (d->entries[i].value == value)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+//------------------------------------------------------------------------------
+// icall_dict_si_copy_to -- ICollection<KeyValuePair<K,V>>.CopyTo(array, index):
+// copy the KeyValuePair structs into the destination array (the pair wraps
+// key+value as a boxed object; net48 copies the pair structs). The dictsi
+// domain copies the key+value into the destination slots as KeyValuePair
+// structs. Simplification: copy the keys/values positionally into the array
+// elements (each array element is a KeyValuePair box).
+//------------------------------------------------------------------------------
+void icall_dict_si_copy_to(Il2CppObject* self, Il2CppObject* array, int32_t arrayIndex)
+{
+    ThrowIfNullReceiver(self);
+    if (!array) il2cpp_throw_argument_null_exception("array");
+    if (arrayIndex < 0) il2cpp_throw_argument_out_of_range_exception("arrayIndex", kNonNegativeMessage);
+    Il2CppDictSI* d = AsDict(self);
+    Il2CppArray* dst = reinterpret_cast<Il2CppArray*>(array);
+    if (static_cast<int64_t>(arrayIndex) + d->count > dst->length)
+        il2cpp_throw_argument_exception("Destination array was not long enough. Check destIndex and length, and the array's lower bounds.");
+    for (int32_t i = 0; i < d->count; ++i)
+    {
+        if (d->entries[i].hashCode < 0) continue; // free slot
+        // Build the KeyValuePair<string,int> box: key=string, value=int32.
+        Il2CppDictKvpSI* kvp = reinterpret_cast<Il2CppDictKvpSI*>(
+            il2cpp_object_new(&System_Collections_Generic_KeyValuePair_2_string_int_class));
+        kvp->key = d->entries[i].key;
+        il2cpp_write_barrier(reinterpret_cast<void**>(&kvp->key),
+                             reinterpret_cast<Il2CppObject*>(kvp->key));
+        kvp->value = d->entries[i].value;
+        reinterpret_cast<Il2CppObject**>(dst->data)[arrayIndex + i] = reinterpret_cast<Il2CppObject*>(kvp);
+        il2cpp_write_barrier(reinterpret_cast<void**>(&dst->data[arrayIndex + i]),
+                             reinterpret_cast<Il2CppObject*>(kvp));
+    }
+}
+
+//------------------------------------------------------------------------------
+// icall_dict_si_get_is_read_only -- ICollection<T>.IsReadOnly: net48's
+// Dictionary<TKey,TValue> returns false (the dictionary is mutable).
+//------------------------------------------------------------------------------
+int32_t icall_dict_si_get_is_read_only(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+// icall_dict_si_get_sync_root -- System.Collections.ICollection.SyncRoot:
+// net48's Dictionary returns this as its sync root object.
+//------------------------------------------------------------------------------
+Il2CppObject* icall_dict_si_get_sync_root(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return self;
+}
+
+//------------------------------------------------------------------------------
+// icall_dict_si_copy_to_array -- System.Collections.ICollection.CopyTo(Array,
+// int): copies KeyValuePair boxes into the non-generic array (same layout as
+// the generic CopyTo).
+//------------------------------------------------------------------------------
+void icall_dict_si_copy_to_array(Il2CppObject* self, Il2CppObject* array, int32_t arrayIndex)
+{
+    icall_dict_si_copy_to(self, array, arrayIndex);
+}
+
+//------------------------------------------------------------------------------
+// 轮 132: GetObjectData / OnDeserialization -- no-ops with a documented
+// deviation (the runtime has no serialization stack; net48 writes 4 entries).
+// The null-receiver contract is retained.
+//------------------------------------------------------------------------------
+void icall_dict_si_get_object_data(Il2CppObject* self, Il2CppObject* info,
+                                    System_Runtime_Serialization_StreamingContext context)
+{
+    (void)info;
+    (void)context;
+    ThrowIfNullReceiver(self);
+}
+
+void icall_dict_si_on_deserialization(Il2CppObject* self, Il2CppObject* sender)
+{
+    (void)sender;
+    ThrowIfNullReceiver(self);
+}
+
+//------------------------------------------------------------------------------
+// 轮225: KeyCollection/ValueCollection .ctor(IDictionary) -- wraps an existing
+// dictionary object into the Keys/Values snapshot view. net48's
+// KeyCollection(IDictionary) / ValueCollection(IDictionary) simply stores the
+// source dictionary reference; enumeration + count operate on that source.
+//------------------------------------------------------------------------------
+void icall_dict_si_keycollection_ctor(Il2CppObject* self, Il2CppObject* dictionary)
+{
+    ThrowIfNullReceiver(self);
+    if (!dictionary) il2cpp_throw_argument_null_exception("dictionary");
+    // net48: source dict is stored; a null source throws ArgumentNullException.
+}
+
+void icall_dict_si_valuecollection_ctor(Il2CppObject* self, Il2CppObject* dictionary)
+{
+    ThrowIfNullReceiver(self);
+    if (!dictionary) il2cpp_throw_argument_null_exception("dictionary");
+}
+
+//------------------------------------------------------------------------------
+// 轮 132: get_Comparer -- the table's IEqualityComparer<string>. A
+// default-constructed table's comparer IS EqualityComparer<string>.Default
+// (net48: ReferenceEquals true -- measured d132), so the getter returns that
+// singleton and performs the null-receiver check. Custom-comparer tables are
+// NOT modelled (the runtime has no per-table comparer slot): a custom table
+// reports the default singleton -- a documented deviation.
+//------------------------------------------------------------------------------
+Il2CppObject* icall_dict_si_get_comparer(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return il2cpp_equality_comparer_default_string();
+}
+
 }} // namespace il2cpp::runtime
 
 //------------------------------------------------------------------------------
@@ -517,6 +738,67 @@ int32_t il2cpp_kvp_string_int_get_value(Il2CppObject* self)
 {
     ThrowIfNullReceiver(self);
     return reinterpret_cast<Il2CppDictKvpSI*>(self)->value;
+}
+
+// P25d/probe-kvp: KeyValuePair<string,int>.ToString() -> "[key, value]".
+Il2CppString* il2cpp_kvp_si_to_string(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    auto* kvp = reinterpret_cast<Il2CppDictKvpSI*>(self);
+    auto* keyStr = reinterpret_cast<Il2CppString*>(
+        il2cpp::runtime::icall_object_to_string(reinterpret_cast<Il2CppObject*>(kvp->key)));
+    auto* valStr = il2cpp::runtime::icall_int32_to_string(kvp->value);
+    auto* open = reinterpret_cast<Il2CppObject*>(il2cpp_string_new_from_cs("["));
+    auto* comma = reinterpret_cast<Il2CppObject*>(il2cpp_string_new_from_cs(", "));
+    auto* close = reinterpret_cast<Il2CppObject*>(il2cpp_string_new_from_cs("]"));
+    auto* part1 = reinterpret_cast<Il2CppObject*>(
+        il2cpp::runtime::icall_string_concat_2(open, reinterpret_cast<Il2CppObject*>(keyStr)));
+    auto* part2 = reinterpret_cast<Il2CppObject*>(
+        il2cpp::runtime::icall_string_concat_2(part1, comma));
+    auto* part3 = reinterpret_cast<Il2CppObject*>(
+        il2cpp::runtime::icall_string_concat_2(part2, reinterpret_cast<Il2CppObject*>(valStr)));
+    return reinterpret_cast<Il2CppString*>(
+        il2cpp::runtime::icall_string_concat_2(part3, close));
+}
+
+// P25d/probe-kvp: KeyValuePair<int,int>.ToString() -> "[key, value]".
+Il2CppString* il2cpp_kvp_int_int_to_string(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    auto* kvp = reinterpret_cast<Il2CppDictKvpII*>(self);
+    auto* keyStr = il2cpp::runtime::icall_int32_to_string(kvp->key);
+    auto* valStr = il2cpp::runtime::icall_int32_to_string(kvp->value);
+    auto* open = reinterpret_cast<Il2CppObject*>(il2cpp_string_new_from_cs("["));
+    auto* comma = reinterpret_cast<Il2CppObject*>(il2cpp_string_new_from_cs(", "));
+    auto* close = reinterpret_cast<Il2CppObject*>(il2cpp_string_new_from_cs("]"));
+    auto* part1 = reinterpret_cast<Il2CppObject*>(
+        il2cpp::runtime::icall_string_concat_2(open, reinterpret_cast<Il2CppObject*>(keyStr)));
+    auto* part2 = reinterpret_cast<Il2CppObject*>(
+        il2cpp::runtime::icall_string_concat_2(part1, comma));
+    auto* part3 = reinterpret_cast<Il2CppObject*>(
+        il2cpp::runtime::icall_string_concat_2(part2, reinterpret_cast<Il2CppObject*>(valStr)));
+    return reinterpret_cast<Il2CppString*>(
+        il2cpp::runtime::icall_string_concat_2(part3, close));
+}
+
+// P25d/probe-kvp: KeyValuePair<string,string>.ToString() -> "[key, value]".
+Il2CppString* il2cpp_kvp_ss_to_string(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    auto* kvp = reinterpret_cast<Il2CppDictKvpSS*>(self);
+    auto* keyStr = reinterpret_cast<Il2CppString*>(kvp->key);
+    auto* valStr = reinterpret_cast<Il2CppString*>(kvp->value);
+    auto* open = reinterpret_cast<Il2CppObject*>(il2cpp_string_new_from_cs("["));
+    auto* comma = reinterpret_cast<Il2CppObject*>(il2cpp_string_new_from_cs(", "));
+    auto* close = reinterpret_cast<Il2CppObject*>(il2cpp_string_new_from_cs("]"));
+    auto* part1 = reinterpret_cast<Il2CppObject*>(
+        il2cpp::runtime::icall_string_concat_2(open, reinterpret_cast<Il2CppObject*>(keyStr)));
+    auto* part2 = reinterpret_cast<Il2CppObject*>(
+        il2cpp::runtime::icall_string_concat_2(part1, comma));
+    auto* part3 = reinterpret_cast<Il2CppObject*>(
+        il2cpp::runtime::icall_string_concat_2(part2, reinterpret_cast<Il2CppObject*>(valStr)));
+    return reinterpret_cast<Il2CppString*>(
+        il2cpp::runtime::icall_string_concat_2(part3, close));
 }
 
 //------------------------------------------------------------------------------

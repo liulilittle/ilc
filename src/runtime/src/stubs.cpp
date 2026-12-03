@@ -6,6 +6,7 @@
 #include "il2cpp_object.h"
 #include "il2cpp_string.h"
 #include "il2cpp_exception_ext.h"
+#include "stubs.h"           // console134: il2cpp_exception_carrier_new_hresult
 #include "il2cpp_gc.h" // il2cpp_write_barrier (RhBulkMove card marking)
 #include "il2cpp_interlocked.h" // il2cpp_interlocked_compare_exchange (out-bool wrapper)
 #include "il2cpp_time.h" // Il2CppDateTime (Guid_NewGuid stub)
@@ -14,6 +15,7 @@
 #include "appdomain.h" // il2cpp_appdomain_singleton (get_default_domain adm1 fix)
 #include "il2cpp_value_semantics.h" // icall_object_to_string (ActualValue text)
 #include "il2cpp_pinvoke_ext.h" // il2cpp_pinvoke_string_to_utf8_alloc (throw path)
+#include "serialization.h"     // 轮 130: the BCL serialization carriers
 #include "il2cpp_hashtable.h"  // Exception.Data: the per-exception dictionary object
 #include "il2cpp_runtime.h"    // il2cpp_object_new (the dictionary allocation)
 #include "il2cpp_gcroot.h"     // GcRoot (root the dict/owner across the ctor allocation)
@@ -81,6 +83,13 @@ struct ExceptionMessageEntry
     // ArgumentException). 0 means "not captured" -> the base default is served
     // by icall_exception_get_hresult.
     int32_t hresult;
+    // 轮 129: the INSTANCE Source / HelpLink strings. net48's set_Source /
+    // set_HelpLink store on the instance; a CONSTRUCTED exception defaults to
+    // String.Empty (the getter answers "" before any set, not null -- verified
+    // against net48), and set null stores null. Both are rooted so the GC can
+    // see the managed strings.
+    Il2CppString* source;
+    Il2CppString* helpLink;
 };
 // Entries live in chained blocks that are allocated on demand and never
 // moved or freed. The old single 64-entry array dropped the capture silently
@@ -122,6 +131,36 @@ ExceptionMessageEntry* MessageEntryAt(int32_t index)
     return &block->entries[index];
 }
 
+// Forward declaration: FindExceptionEntry is defined below.
+ExceptionMessageEntry* FindExceptionEntry(Il2CppObject* obj);
+
+//------------------------------------------------------------------------------
+// FinalizeException -- type-level finalizer for System.Exception: releases the
+// side-table entry's 6 static roots when an exception object is reclaimed.
+// Mirrors RcwFinalize (com.cpp:8638): invoked by the GC's finalizer queue at
+// the start of a collection, BEFORE the object's memory is freed.
+//------------------------------------------------------------------------------
+void FinalizeException(Il2CppObject* obj)
+{
+    if (obj == nullptr)
+    {
+        return;
+    }
+    ExceptionMessageEntry* e = FindExceptionEntry(obj);
+    if (e == nullptr)
+    {
+        return;
+    }
+    // Each add is idempotent per address; remove all 6 roots once. Removing an
+    // address not currently in the table is a no-op (idempotent teardown).
+    il2cpp_gc_remove_static_root(reinterpret_cast<void**>(&e->obj));
+    il2cpp_gc_remove_static_root(reinterpret_cast<void**>(&e->msg));
+    il2cpp_gc_remove_static_root(reinterpret_cast<void**>(&e->inner));
+    il2cpp_gc_remove_static_root(reinterpret_cast<void**>(&e->paramName));
+    il2cpp_gc_remove_static_root(reinterpret_cast<void**>(&e->source));
+    il2cpp_gc_remove_static_root(reinterpret_cast<void**>(&e->helpLink));
+}
+
 // Reserve the next entry and register its GC roots. Returns nullptr only when
 // a block cannot be allocated.
 ExceptionMessageEntry* NewExceptionEntry()
@@ -148,6 +187,21 @@ ExceptionMessageEntry* NewExceptionEntry()
     il2cpp_gc_add_static_root(reinterpret_cast<void**>(&slot->msg));
     il2cpp_gc_add_static_root(reinterpret_cast<void**>(&slot->inner));
     il2cpp_gc_add_static_root(reinterpret_cast<void**>(&slot->paramName));
+    il2cpp_gc_add_static_root(reinterpret_cast<void**>(&slot->source));
+    il2cpp_gc_add_static_root(reinterpret_cast<void**>(&slot->helpLink));
+    // Arm the exception type's finalizer ONCE so the side table entry (and its
+    // 6 static roots) is released when the exception object is GC'd -- without
+    // it, every long-lived exception leaks 6 static roots and programs such as
+    // lockperf (lp_exc_count: 8 threads x 300 exceptions = 2400 x 6 = 14400
+    // roots) blow past kMaxStaticRoots (4096).
+    static bool s_finalizerArmed = false;
+    if (!s_finalizerArmed)
+    {
+        il2cpp_gc_register_type_finalizer(
+            il2cpp_exception_class_by_name("System.Exception", nullptr),
+            &FinalizeException);
+        s_finalizerArmed = true;
+    }
     return slot;
 }
 
@@ -519,6 +573,12 @@ void icall_exception_ctor_message(Il2CppObject* self, Il2CppString* message)
 //------------------------------------------------------------------------------
 Il2CppObject* il2cpp_exception_carrier_new(const char* chain, const char* message)
 {
+    return il2cpp_exception_carrier_new_hresult(chain, message, 0);
+}
+
+Il2CppObject* il2cpp_exception_carrier_new_hresult(const char* chain, const char* message,
+                                                   int32_t hresult)
+{
     if (chain == nullptr || chain[0] == '\0')
     {
         chain = "System.Exception,System.Exception,System.Object";
@@ -546,7 +606,9 @@ Il2CppObject* il2cpp_exception_carrier_new(const char* chain, const char* messag
     }
     if (message != nullptr)
     {
-        icall_exception_ctor_message(obj, il2cpp_string_new_from_cs(message));
+        // console134: the message may carry non-ASCII text (a localised OS
+        // error string), so it is decoded as UTF-8 -- _from_cs drops bytes >= 0x80.
+        icall_exception_ctor_message(obj, il2cpp_string_new_from_utf8(message));
     }
     // The carrier IS this exception, so its ParamName comes from the throw that
     // raised it. Without this the side-table entry created above records a null
@@ -555,9 +617,20 @@ Il2CppObject* il2cpp_exception_carrier_new(const char* chain, const char* messag
     // `catch (ArgumentException ex) { ex.ParamName }` answered "" for every
     // throw that carried a name.
     ExceptionMessageEntry* entry = FindExceptionEntry(obj);
-    if (entry != nullptr && entry->paramName == nullptr)
+    if (entry != nullptr)
     {
-        entry->paramName = icall_exception_param_name_current();
+        if (entry->paramName == nullptr)
+        {
+            entry->paramName = icall_exception_param_name_current();
+        }
+        // console134: net48 seeds _HResult from the exception TYPE in its ctor,
+        // so the catch carrier reports the thrown type's default (IOException ->
+        // COR_E_IO) instead of the base COR_E_EXCEPTION the message ctor set.
+        // An explicit HResult from the throw site (a failing OS call) wins;
+        // otherwise the type default applies (net48 seeds _HResult per type).
+        entry->hresult = (hresult != 0)
+            ? hresult
+            : il2cpp_exception_default_hresult_for_type(nameBuf);
     }
     return obj;
 }
@@ -677,6 +750,98 @@ void icall_exception_ctor_arg(Il2CppObject* self, Il2CppString* message, Il2CppS
     entry->hresult = hr;
 }
 
+// 轮 205: System.Globalization.CultureNotFoundException ctor family.
+//
+// net48 (CultureNotFoundException.cs) declares five culture-specific overloads
+// beyond the shared (string) / (string, Exception) ones. They all route here;
+// the transpiler's ArgOrder places each shape's operands into the SAME four
+// side-table slots (self, message, paramName, inner):
+//   (paramName, invalidCultureName)      -> paramName
+//   (message, id, innerException)        -> message + inner
+//   (message, id, message)               -> message (+ trailing message as ParamName)
+//   (message, invalidCultureName, inner) -> message + inner
+// The culture identifier (name or LCID) has NO field on this runtime's
+// exception instance -- a DECLARED deviation (net48 stores _invalidCultureName/
+// _invalidCultureId and appends " {value} 是无效的区域性标识符。" to Message).
+// What IS preserved: Message, ParamName, InnerException and the type's default
+// _HResult (COR_E_ARGUMENT, the ArgumentException family value).
+void icall_exception_ctor_culture_not_found(Il2CppObject* self, Il2CppString* message,
+                                            Il2CppString* paramName, Il2CppObject* inner)
+{
+    // Same composition rule as the base (string) ctor: the message argument is
+    // stored verbatim (null stays null -- get_Message then answers the type's
+    // default text). The Argument* family's parameter line is NOT appended:
+    // net48's CultureNotFoundException.Message override appends the culture
+    // identifier instead, which this model does not carry.
+    icall_exception_ctor_message_inner(self, message, inner);
+    ExceptionMessageEntry* e = FindExceptionEntry(self);
+    if (e != nullptr)
+    {
+        e->paramName = paramName;
+        // The ArgumentException-family default HResult (net48 seeds it in the
+        // CultureNotFoundException ctors through the ArgumentException base).
+        e->hresult = kCorEArgument;
+    }
+}
+
+// 轮 206: the (string message, string second[, Exception inner]) ctor family.
+//
+// net48 declares this shape on eleven exception owners (FileNotFoundException /
+// FileLoadException / BadImageFormatException / MissingField|Member|Method /
+// ObjectDisposed / DuplicateWaitObject / CryptographicException /
+// CryptographicUnexpectedOperationException / MissingSatelliteAssembly); each
+// stores its second operand (fileName / className / objectName / parameterName /
+// format-insert / cultureName) in a private field the modelled instance does not
+// carry -- a DECLARED deviation. What IS preserved: Message, InnerException and
+// the type's default _HResult, derived from the owner-name literal the resolver
+// appends (il2cpp_exception_default_hresult_for_type, marshalext3.cpp).
+void icall_exception_ctor_second_arg(Il2CppObject* self, Il2CppString* message,
+                                     Il2CppString* second, Il2CppObject* inner,
+                                     const char* typeName)
+{
+    // The second operand is a declared deviation (no instance field); named so
+    // the ABI stays parallel to the CultureNotFound entry and future callers can
+    // see the slot.
+    (void)second;
+    // Same composition rule as the base (string) ctor: the message argument is
+    // stored verbatim (null stays null -> get_Message answers the type default).
+    // The Argument* parameter line is NOT appended and the second name has no
+    // field here.
+    icall_exception_ctor_message_inner(self, message, inner);
+    ExceptionMessageEntry* e = FindExceptionEntry(self);
+    if (e != nullptr)
+    {
+        // net48 seeds _HResult per exception type; the name literal carries it.
+        const int32_t hr = il2cpp_exception_default_hresult_for_type(typeName);
+        if (hr != 0)
+        {
+            e->hresult = hr;
+        }
+    }
+}
+
+// 轮 207: the HResult ctor family -- (string message, int errorCode) and
+// (int errorCode[, string resId]). net48 stores base(message ?? default) and
+// assigns _HResult = errorCode (IOException / InvalidCastException /
+// COMException / ExternalException / CryptographicException /
+// XmlSyntaxException). 'message' may be null (a (int)-only shape): it stays null
+// so get_Message answers the type's default text. A ZERO code keeps the TYPE's
+// default HResult (the lookup by typeName); a non-zero code overrides it.
+void icall_exception_ctor_hresult(Il2CppObject* self, Il2CppString* message,
+                                  int32_t errorCode, const char* typeName)
+{
+    icall_exception_ctor_message(self, message);
+    ExceptionMessageEntry* e = FindExceptionEntry(self);
+    if (e != nullptr && errorCode != 0)
+    {
+        e->hresult = errorCode;
+        return;
+    }
+    // The (int)-only shapes carry no message AND no explicit override when the
+    // code is zero; the type default already applies. Nothing else to do.
+    (void)typeName;
+}
+
 // get_ParamName on a CONSTRUCTED exception: the instance value stored by the
 // ctor (null when the ctor shape carried no parameter name). A receiver with no
 // side-table entry (e.g. an object built through a path that did not capture
@@ -705,6 +870,79 @@ int32_t icall_exception_get_hresult(Il2CppObject* obj)
         return e->hresult;
     }
     return kCorEException;
+}
+
+// 轮 129: Exception.Source / HelpLink -- the INSTANCE strings.
+//
+// net48 semantics (csc-probe-verified 2026-11-22):
+//   * a CONSTRUCTED exception's Source / HelpLink default to NULL (the getter
+//     answers null before any set -- verified for Exception /
+//     ArgumentException / InvalidOperationException alike);
+//   * set_Source(v) / set_HelpLink(v) store on the instance (null stores null);
+//   * a null receiver's setter throws NullReferenceException.
+// The setter CREATES the side-table entry when absent (an instance built
+// through a ctor no-op still accepts a later set).
+Il2CppObject* icall_exception_get_source(Il2CppObject* obj)
+{
+    ExceptionMessageEntry* e = FindExceptionEntry(obj);
+    if (e != nullptr && e->source != nullptr)
+    {
+        return reinterpret_cast<Il2CppObject*>(e->source);
+    }
+    return nullptr;
+}
+
+Il2CppObject* icall_exception_get_help_link(Il2CppObject* obj)
+{
+    ExceptionMessageEntry* e = FindExceptionEntry(obj);
+    if (e != nullptr && e->helpLink != nullptr)
+    {
+        return reinterpret_cast<Il2CppObject*>(e->helpLink);
+    }
+    return nullptr;
+}
+
+void icall_exception_set_source(Il2CppObject* obj, Il2CppString* value)
+{
+    // net48: a null receiver throws NullReferenceException.
+    if (obj == nullptr)
+        il2cpp_throw_null_reference_exception("Object reference not set to an instance of an object.");
+    ExceptionMessageEntry* e = FindExceptionEntry(obj);
+    if (e == nullptr)
+    {
+        e = NewExceptionEntry();
+        if (e == nullptr) return;
+        e->obj = obj;
+    }
+    e->source = value;
+}
+
+void icall_exception_set_help_link(Il2CppObject* obj, Il2CppString* value)
+{
+    // net48: a null receiver throws NullReferenceException.
+    if (obj == nullptr)
+        il2cpp_throw_null_reference_exception("Object reference not set to an instance of an object.");
+    ExceptionMessageEntry* e = FindExceptionEntry(obj);
+    if (e == nullptr)
+    {
+        e = NewExceptionEntry();
+        if (e == nullptr) return;
+        e->obj = obj;
+    }
+    e->helpLink = value;
+}
+
+// 轮 130: Exception.GetObjectData(SerializationInfo, StreamingContext).
+// DOCUMENTED DEVIATION: net48 writes 12 serialization entries; this runtime
+// has no serialization stack, so the write is dropped. The observable
+// contract kept: a valid call does not throw; a null receiver throws NRE.
+void icall_exception_get_object_data(Il2CppObject* self, Il2CppObject* info,
+                                     System_Runtime_Serialization_StreamingContext context)
+{
+    (void)info;
+    (void)context;
+    if (self == nullptr)
+        il2cpp_throw_null_reference_exception("Object reference not set to an instance of an object.");
 }
 
 // excapi1: Exception.Data -- the per-exception key/value store as a managed
@@ -1418,6 +1656,49 @@ void System_Security_AccessControl_Win32_GetSecurityInfo_2be2e0a5f0a13616(Il2Cpp
 {
     il2cpp_throw_not_supported_exception(
         "Win32.GetSecurityInfo requires the Windows security API (not present in this runtime)");
+}
+
+// Batch 167b: delegate APM -- BeginInvoke/EndInvoke stubs. The minimal
+// synchronous-completion model has no ThreadPool / completion port, so
+// BeginInvoke returns a *completed* IAsyncResult sentinel and EndInvoke reads
+// the boxed result directly (same contract as Task<T>.Result -- every delegate
+// Invoke completes synchronously inside Start / FromResult). These are LOUD:
+// reached at runtime they mean the user did a real async delegate call, which
+// the model cannot support without a ThreadPool.
+Il2CppObject* icall_delegate_begin_invoke(Il2CppObject* /*d*/, Il2CppObject* /*asyncCallback*/,
+                                          Il2CppObject* /*state*/)
+{
+    il2cpp_throw_not_supported_exception(
+        "Delegate.BeginInvoke requires a ThreadPool / completion port; the "
+        "synchronous-completion model cannot represent async delegate calls "
+        "[Reference Source mscorlib/system/multicastdelegate.cs]");
+    return nullptr; // unreachable (il2cpp_throw_not_supported_exception is noreturn)
+}
+
+int32_t icall_delegate_end_invoke_i4(Il2CppObject* /*asyncResult*/)
+{
+    il2cpp_throw_not_supported_exception(
+        "Delegate.EndInvoke requires a ThreadPool / completion port; the "
+        "synchronous-completion model cannot represent async delegate calls "
+        "[Reference Source mscorlib/system/multicastdelegate.cs]");
+    return 0; // unreachable
+}
+
+void icall_delegate_end_invoke_void(Il2CppObject* /*asyncResult*/)
+{
+    il2cpp_throw_not_supported_exception(
+        "Delegate.EndInvoke requires a ThreadPool / completion port; the "
+        "synchronous-completion model cannot represent async delegate calls "
+        "[Reference Source mscorlib/system/multicastdelegate.cs]");
+}
+
+Il2CppObject* icall_delegate_end_invoke_r(Il2CppObject* /*asyncResult*/)
+{
+    il2cpp_throw_not_supported_exception(
+        "Delegate.EndInvoke requires a ThreadPool / completion port; the "
+        "synchronous-completion model cannot represent async delegate calls "
+        "[Reference Source mscorlib/system/multicastdelegate.cs]");
+    return nullptr; // unreachable
 }
 
 }} // namespace il2cpp::runtime

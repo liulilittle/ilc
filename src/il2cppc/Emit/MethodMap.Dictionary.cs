@@ -738,24 +738,34 @@ public static partial class MethodRefResolver
                     case "get_Key":
                         // Phase-1 dictgen: the int_string KVP holder carries
                         // the key inline (int32 return, not a reference).
+                        // The receiver arrives in TWO shapes under the heap
+                        // holder model: an ADDRESS (ldloca of a struct slot ->
+                        // deref:r reads the slot VALUE) or the tracked holder
+                        // OBJECT reference itself (the P25d ldloca fold pushes
+                        // the value, so a deref:r would read the object header
+                        // as the key -- diffdict001 crash). Gate the cast on
+                        // receiverIsAddress.
+                        var kvpKeyCast = receiverIsAddress ? "deref:r" : "";
                         if (receiverType?.EndsWith("KeyValuePair`2_int_string", StringComparison.Ordinal) == true)
                             return count == 0
-                                ? I("il2cpp::il2cpp_kvp_gen_int_string_get_key", 0, true, false, true, new[] { "deref:r" })
+                                ? I("il2cpp::il2cpp_kvp_gen_int_string_get_key", 0, true, false, true, new[] { kvpKeyCast })
                                 : null;
                         return count == 0
-                            ? I("il2cpp::il2cpp_kvp_string_int_get_key", 0, true, true, true, new[] { "deref:r" },
+                            ? I("il2cpp::il2cpp_kvp_string_int_get_key", 0, true, true, true, new[] { kvpKeyCast },
                                 returnTypeName: "System.String")
                             : null;
                     case "get_Value":
                         // Phase-1 dictgen: the string value is a managed
                         // reference (ReturnsRef, tracked as String).
+                        // Same dual receiver shape as get_Key above.
+                        var kvpValueCast = receiverIsAddress ? "deref:r" : "";
                         if (receiverType?.EndsWith("KeyValuePair`2_int_string", StringComparison.Ordinal) == true)
                             return count == 0
-                                ? I("il2cpp::il2cpp_kvp_gen_int_string_get_value", 0, true, true, true, new[] { "deref:r" },
+                                ? I("il2cpp::il2cpp_kvp_gen_int_string_get_value", 0, true, true, true, new[] { kvpValueCast },
                                     returnTypeName: "System.String")
                                 : null;
                         return count == 0
-                            ? I("il2cpp::il2cpp_kvp_string_int_get_value", 0, true, false, true, new[] { "deref:r" })
+                            ? I("il2cpp::il2cpp_kvp_string_int_get_value", 0, true, false, true, new[] { kvpValueCast })
                             : null;
                     default:
                         return null;

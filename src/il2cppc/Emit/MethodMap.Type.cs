@@ -79,6 +79,20 @@ public static partial class MethodRefResolver
                 // runtime (obj.GetType().TypeHandle / a stored handle).
                 return I("il2cpp::runtime::il2cpp_type_get_type_from_handle_value", 1, true, true, false,
                     new[] { "" }, returnTypeName: "System.Type");
+            // Type.GetTypeHandle(Object o) -- STATIC overload: returns the
+            // RuntimeTypeHandle VALUE of the argument. net48 throws
+            // ArgumentNullException on a null argument (probe-pinned). The
+            // runtime primitive il2cpp_typeinfo_get_type_handle (typeinfo.h:1124,
+            // typeinfo.cpp:5917) resolves the typeName to a descriptor and
+            // returns its address as intptr_t -- the RuntimeTypeHandle VALUE
+            // model (one intptr_t field). ReturnTypeName "System.RuntimeTypeHandle"
+            // keeps the handle domain folded (ldtoken + GetTypeFromHandle ->
+            // the full-name string) intact.
+            case "GetTypeHandle":
+                if (ps.Length == 1 && ps[0] == 0x1C)
+                    return I("il2cpp::il2cpp_typeinfo_get_type_handle", 1, true, true, true,
+                        new[] { "", "ptr" }, returnTypeName: "System.RuntimeTypeHandle");
+                throw new NotSupportedException($"Type.GetTypeHandle with {ps.Length} parameter(s) not wired in M5 -- only the (object) overload maps to il2cpp_typeinfo_get_type_handle -- LOUD whitelist (net48 has no such member/arity) [Reference Source mscorlib/system/type.cs]");
             // p-refl2-gapmatrix (E01/E02): Type.get_TypeHandle -- the handle
             // VALUE is the type descriptor's ADDRESS as an intptr_t (the
             // System.IntPtr slot the transpiler gives the handle type; the
@@ -567,6 +581,46 @@ public static partial class MethodRefResolver
                 // 'Il2CppClass*'". Identity via the shared marker (the
                 // CultureInfo.get_Name precedent, MethodMap.CultureInfo.cs).
                 return new ResolvedMethod(ResolvedMethod.IdentityMarker, 0, false, true, true, Array.Empty<bool>(), true);
+            // 轮 123: Type.ToString() -- the Type VALUE is the full-name string
+            // (the same model as get_FullName), so net48's
+            // `typeof(int).ToString() == "System.Int32"` is the receiver
+            // itself. csc emits callvirt Object::ToString (ildasm: parent
+            // System.Object), so the owner-level probe names Type::ToString;
+            // the real call site resolves through the Object arm's mangled
+            // fallback (CodeGenerator's System_Object_ToString_ special case).
+            case "ToString":
+                return new ResolvedMethod(ResolvedMethod.IdentityMarker, 0, false, true, true, Array.Empty<bool>(), true,
+                    ReturnTypeName: "System.String");
+            // 轮 123: Type.GetHashCode() -- the receiver is the full-name STRING
+            // (the simplified Type model), so the ordinal string content hash
+            // is the value; net48's RuntimeType hash differs in value but the
+            // only byte-stable observable is equality/inequality (reflect2's
+            // hc_* probes, p-refl2-a2's a29), which the stable string hash
+            // satisfies. csc emits callvirt Object::GetHashCode.
+            case "GetHashCode":
+                return I("il2cpp::runtime::icall_string_get_hash_code", 0, true, false, true);
+            // 轮 123: Type.get_MemberType / get_DeclaringType /
+            // get_ReflectedType -- the MemberInfo domain icalls already answer
+            // a TYPE receiver (typeinfo.cpp: a registered name -> TypeInfo(32)
+            // / NestedType(128); a top-level type -> DeclaringType null;
+            // ReflectedType == the type itself). csc declares them on
+            // MemberInfo (ildasm: parent System.Reflection.MemberInfo), so
+            // the owner-level probe names Type::; the real call site resolves
+            // through the MemberInfo arm.
+            case "get_MemberType":
+                return I("il2cpp::il2cpp_memberinfo_get_member_type", 0, true, false, true, new[] { "" });
+            case "get_DeclaringType":
+                return I("il2cpp::il2cpp_memberinfo_get_declaring_type", 0, true, true, true,
+                    new[] { "" }, returnTypeName: "System.Type");
+            case "get_ReflectedType":
+                return I("il2cpp::il2cpp_memberinfo_get_reflected_type", 0, true, true, true,
+                    new[] { "" }, returnTypeName: "System.Type");
+            // 轮 123: Type.get_UnderlyingSystemType -- net48 returns the SAME
+            // Type object (ReferenceEquals True); the simplified model's Type
+            // VALUE is the name string, so the identity marker is exact.
+            case "get_UnderlyingSystemType":
+                return new ResolvedMethod(ResolvedMethod.IdentityMarker, 0, false, true, true, Array.Empty<bool>(), true,
+                    ReturnTypeName: "System.Type");
             // Type.IsInstanceOfType(object o) -- instance: whether the OBJECT
             // argument o is an instance of this type (the .NET isinst
             // conformance test). refl2: the receiver is the name-string Type
@@ -870,7 +924,32 @@ public static partial class MethodRefResolver
                 // remain LOUD -- the COM RCW/IDispatch invocation is the
                 // task's "真不可支持" COM domain (no RCW model).
                 throw new NotSupportedException($"Type.InvokeMember with {ps.Length} parameter(s) not wired in C2 -- only the (string, BindingFlags, Binder, object, object[]) overload maps to icall_com_invoke_member; the CultureInfo/activationAttributes forms are the COM RCW/IDispatch domain -- LOUD whitelist (3: the runtime has no COM RCW/IDispatch object model; audit-correction: these are statically-known net48 members, the blocker is the missing object model, not machine state) [Reference Source mscorlib/system/type.cs:299-311]");
-            default: return null;
+            default:
+                // System.Type's remaining unmapped members (FindInterfaces,
+                // FindMembers, GetDefaultMembers, GetGenericParameterConstraints,
+                // GetInterfaceMap, GetTypeArray, IsEnumDefined, IsEquivalentTo,
+                // ReflectionOnlyGetType, get_DeclaringMethod, get_DefaultBinder,
+                // get_GUID, get_GenericParameterAttributes,
+                // get_GenericParameterPosition, get_GenericTypeArguments,
+                // get_StructLayoutAttribute, get_TypeInitializer): the runtime
+                // has no object model / no per-member primitive for them
+                // (only il2cpp_typeinfo_get_type_handle exists -- see the
+                // GetTypeHandle arm). LOUD whitelist per the
+                // FileStream.GetAccessControl / System.Activator precedent.
+                if (owner == "System.Type")
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no runtime object model / primitive): System.Type::{name} -- " +
+                        "the runtime has no per-member primitive for this member " +
+                        "[Reference Source mscorlib/system/type.cs]");
+                // Activator has no remoting/COM model (CreateComInstanceFrom,
+                // CreateInstanceFrom, GetObject); LOUD whitelist per the
+                // FileStream.GetAccessControl precedent.
+                if (owner == "System.Activator")
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no remoting/COM model): System.Activator::{name} -- " +
+                        "the runtime has no ObjectHandle/activation/remoting surface " +
+                        "[Reference Source mscorlib/system/runtime/remoting/activator.cs]");
+                return null;
         }
     }
 
@@ -1023,7 +1102,16 @@ public static partial class MethodRefResolver
                 throw new NotSupportedException(
                     $"Assembly::GetEntryAssembly with {count} parameter(s) not wired in p-refl2-gapmatrix -- the () overload folds to the input assembly simple-name literal -- LOUD whitelist (net48 has no such member/arity) [Reference Source mscorlib/system/reflection/assembly.cs:661]");
             default:
-                return null;
+                // LOUD whitelist: every Assembly member not explicitly wired
+                // above (loader/reflection ops needing a load context, file-system
+                // probing, custom-attribute materialization, satellite resolution,
+                // etc.) cannot be represented in the AOT synchronous-completion
+                // model. A phantom generated-name call would never link.
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no assembly load context / no file-system probing / " +
+                    $"no custom-attribute materialization): {owner}::{name} -- " +
+                    "the AOT synchronous-completion model cannot represent assembly loader/reflection ops " +
+                    "[Reference Source mscorlib/system/reflection/assembly.cs]");
         }
     }
 
@@ -1050,7 +1138,10 @@ public static partial class MethodRefResolver
                 throw new NotSupportedException(
                     $"AssemblyName::get_FullName with {count} parameter(s) not wired in p-refl2-gapmatrix -- the () property maps to il2cpp_assemblyname_get_full_name -- LOUD whitelist (net48 has no such member/arity) [Reference Source mscorlib/system/reflection/assemblyname.cs:295]");
             default:
-                return null;
+                throw new NotSupportedException(
+                    $"LOUD whitelist (batch 167 sync-completion model has no AssemblyName surface): " +
+                    $"System.Reflection.AssemblyName.{name} -- " +
+                    "non-model-expressable owner, reject at transpile time [Reference Source mscorlib/system/reflection/assemblyname.cs]");
         }
     }
 }

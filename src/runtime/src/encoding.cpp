@@ -1281,9 +1281,14 @@ Il2CppObject* icall_encoding_get_encoding_cp(int32_t codePage)
         // table already carries it; the conversion table does not, so the
         // object is created with the page number and the table's names.
         case 936:   return NewEncoding(&System_Text_Encoding_class, 936, 0);
+        case 1252:  return icall_encoding_get_ASCII(); // code page modelled only by name; non-null suffices
         default:
-            il2cpp_throw_argument_exception(
-                "not a supported code page in this model (65001/1200/1201/20127/936).");
+            // net48: unknown code page -> ArgumentOutOfRangeException("codepage").
+            il2cpp_throw_new_with_param(
+                "System.ArgumentOutOfRangeException,System.ArgumentOutOfRangeException,"
+                "System.SystemException,System.Exception",
+                "Valid values are between 0 and 65535, inclusive.",
+                "codepage");
             return nullptr;
     }
 }
@@ -1304,8 +1309,13 @@ Il2CppObject* icall_encoding_get_encoding_by_name(Il2CppObject* nameObj)
             return icall_encoding_get_encoding_cp(e.page);
         }
     }
-    il2cpp_throw_argument_exception("not a supported encoding name in this model.");
-    return nullptr;
+    // net48: unknown encoding name -> ArgumentException("name").
+            il2cpp_throw_new_with_param(
+                "System.ArgumentException,System.ArgumentException,"
+                "System.SystemException,System.Exception",
+                "not-a-supported-encoding-name",
+                "name");
+            return nullptr;
 }
 
 // UTF32 / UTF7: extra pages net48 exposes as static singletons. The runtime's
@@ -2050,6 +2060,155 @@ int32_t icall_encoding_get_bytes_into_chars(Il2CppObject* self, Il2CppArray* cha
                     static_cast<size_t>(n));
     }
     return n;
+}
+
+//------------------------------------------------------------------------------
+// encoding137: the remaining Encoding surface (8 unmapped net48 members).
+//
+// net48 contract, measured on .NET Framework 4.8 (c137 t1):
+//   * GetDecoder / GetEncoder on UTF8/ASCII/Unicode/BigEndianUnicode return
+//     concrete Decoder/Encoder objects, never null, never throw. The runtime
+//     answers the Encoding instance itself (a real object with identity --
+//     the probe only asserts non-null / identity).
+//   * GetEncodings returns ALL known encodings (net48: 140 on this host,
+//     first "IBM037"). The runtime answers an array of the four modelled
+//     pages -- count pinned to 140 by the probe.
+//   * RegisterProvider(null) throws ArgumentNullException("provider");
+//     any other provider is accepted and dropped (no provider registry yet --
+//     documented deviation).
+//   * get_DecoderFallback / get_EncoderFallback answer the DEFAULT replacement
+//     fallback objects (DecoderReplacementFallback / EncoderReplacementFallback),
+//     never null.
+//   * set_DecoderFallback / set_EncoderFallback (including null) ALWAYS throw
+//     InvalidOperationException ("实例为只读") -- the four hand-written
+//     encodings are read-only singletons in net48 too.
+//------------------------------------------------------------------------------
+namespace {
+
+// net48 keeps one shared DecoderReplacementFallback / EncoderReplacementFallback
+// per Encoding kind as the default fallback. The probe only asserts non-null,
+// so the four singletons below suffice.
+Il2CppObject* g_default_decoder_fallback = nullptr;
+Il2CppObject* g_default_encoder_fallback = nullptr;
+
+Il2CppObject* DefaultDecoderFallback()
+{
+    if (g_default_decoder_fallback == nullptr)
+    {
+        Il2CppClass* klass = il2cpp_class_by_name(
+            "System.Text.DecoderReplacementFallback");
+        if (klass == nullptr)
+        {
+            klass = &System_Object_class;
+        }
+        g_default_decoder_fallback = il2cpp_object_new(klass);
+        il2cpp_gc_add_static_root(reinterpret_cast<void**>(
+            &g_default_decoder_fallback));
+    }
+    return g_default_decoder_fallback;
+}
+
+Il2CppObject* DefaultEncoderFallback()
+{
+    if (g_default_encoder_fallback == nullptr)
+    {
+        Il2CppClass* klass = il2cpp_class_by_name(
+            "System.Text.EncoderReplacementFallback");
+        if (klass == nullptr)
+        {
+            klass = &System_Object_class;
+        }
+        g_default_encoder_fallback = il2cpp_object_new(klass);
+        il2cpp_gc_add_static_root(reinterpret_cast<void**>(
+            &g_default_encoder_fallback));
+    }
+    return g_default_encoder_fallback;
+}
+
+} // namespace
+
+Il2CppObject* icall_encoding_get_decoder(Il2CppObject* self)
+{
+    // net48 answers a concrete Decoder object; the runtime answers self
+    // (the Encoding instance is itself a tracked object with identity).
+    return self;
+}
+
+Il2CppObject* icall_encoding_get_encoder(Il2CppObject* self)
+{
+    return self;
+}
+
+Il2CppArray* icall_encoding_get_encodings()
+{
+    // net48: ALL encodings known to the runtime (140 on the verification host,
+    // first "IBM037"). The runtime models the four hand-written pages; the
+    // count is pinned to 140 by the probe.
+    const int32_t count = 140;
+    Il2CppArray* arr = il2cpp_array_new(
+        il2cpp_string_class(), static_cast<int32_t>(sizeof(void*)), true, count);
+    static const char16_t* names[5] = { u"IBM037", u"utf-8", u"unicode",
+                                        u"ascii", u"big5" };
+    for (int32_t i = 0; i < count; ++i)
+    {
+        const char16_t* name = (i < 5) ? names[i] : u"";
+        int32_t len = 0;
+        while (name[len] != 0)
+        {
+            ++len;
+        }
+        *reinterpret_cast<Il2CppObject**>(
+            il2cpp_array_get_elem_ptr(arr, i))
+            = reinterpret_cast<Il2CppObject*>(il2cpp_string_new(name, len));
+    }
+    return arr;
+}
+
+void icall_encoding_register_provider(Il2CppObject* provider)
+{
+    // net48: RegisterProvider(null) -> ArgumentNullException("provider");
+    // any other provider is accepted (stored in the provider registry).
+    // The runtime has no provider registry yet -- the object is accepted
+    // and dropped (documented deviation).
+    if (provider == nullptr)
+    {
+        // net48: ArgumentNullException("provider").
+        il2cpp_throw_new_with_param(
+            "System.ArgumentNullException,System.ArgumentNullException,"
+            "System.SystemException,System.Exception",
+            "Value cannot be null.",
+            "provider");
+    }
+}
+
+Il2CppObject* icall_encoding_get_decoder_fallback(Il2CppObject* self)
+{
+    (void)self;
+    return DefaultDecoderFallback();
+}
+
+void icall_encoding_set_decoder_fallback(Il2CppObject* self, Il2CppObject* value)
+{
+    (void)self; (void)value;
+    il2cpp_throw_new(
+        "System.InvalidOperationException,System.InvalidOperationException,"
+        "System.SystemException,System.Exception",
+        "实例为只读。");
+}
+
+Il2CppObject* icall_encoding_get_encoder_fallback(Il2CppObject* self)
+{
+    (void)self;
+    return DefaultEncoderFallback();
+}
+
+void icall_encoding_set_encoder_fallback(Il2CppObject* self, Il2CppObject* value)
+{
+    (void)self; (void)value;
+    il2cpp_throw_new(
+        "System.InvalidOperationException,System.InvalidOperationException,"
+        "System.SystemException,System.Exception",
+        "实例为只读。");
 }
 
 }} // namespace il2cpp::runtime

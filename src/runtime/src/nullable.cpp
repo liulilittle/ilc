@@ -22,6 +22,7 @@
 #include "il2cpp_gc.h"               // il2cpp_gc_alloc_size
 #include "il2cpp_metadata.h"         // System_DateTime_class / System_Guid_class ...
 #include "il2cpp_object.h"
+#include "il2cpp_runtime.h"          // il2cpp_box_int32 / il2cpp_unbox_int32
 #include "il2cpp_string_intern.h"    // il2cpp_string_intern_literal("")
 #include "il2cpp_time.h"
 #include "il2cpp_value_semantics.h"  // icall_object_to_string / get_hash_code
@@ -163,6 +164,62 @@ bool il2cpp_nullable_equals(Il2CppObject* a, Il2CppObject* b)
     return icall_boxed_equals_ext2(a, b);
 }
 
+// static Nullable.Compare<T>(T? n1, T? n2) -- see il2cpp_nullable.h. The
+// payload order is the runtime's boxed-value order: int32 / bool / char and
+// the 8-byte long/ulong/double boxes carry their own order; anything else
+// falls back to an equality-only verdict (0 when the payloads compare equal,
+// otherwise the address order -- a documented simplification for non-boxed T).
+int32_t il2cpp_nullable_compare(Il2CppObject* a, Il2CppObject* b)
+{
+    if (a == nullptr || b == nullptr)
+    {
+        if (a == b)
+        {
+            return 0;
+        }
+        return a == nullptr ? -1 : 1;
+    }
+    const auto payload = [](Il2CppObject* o) -> const unsigned char*
+    {
+        return reinterpret_cast<const unsigned char*>(o) + kNullableBoxPayloadOffset;
+    };
+    if (std::strcmp(a->klass != nullptr ? a->klass->name : "",
+                   b->klass != nullptr ? b->klass->name : "") != 0)
+    {
+        // Different box types: no ordering exists (net48 throws at compile time
+        // only for unrelated T; the runtime keeps the deterministic address
+        // order so a repeated call is stable within a process).
+        return reinterpret_cast<uintptr_t>(a) < reinterpret_cast<uintptr_t>(b) ? -1 : 1;
+    }
+    const char* name = a->klass != nullptr ? a->klass->name : "";
+    if (std::strcmp(name, "System.Int32") == 0 || std::strcmp(name, "System.Byte") == 0
+        || std::strcmp(name, "System.SByte") == 0 || std::strcmp(name, "System.Int16") == 0
+        || std::strcmp(name, "System.UInt16") == 0 || std::strcmp(name, "System.Char") == 0
+        || std::strcmp(name, "System.Boolean") == 0 || std::strcmp(name, "System.UInt32") == 0)
+    {
+        const int32_t va = *reinterpret_cast<const int32_t*>(payload(a));
+        const int32_t vb = *reinterpret_cast<const int32_t*>(payload(b));
+        return va < vb ? -1 : va > vb ? 1 : 0;
+    }
+    if (std::strcmp(name, "System.Int64") == 0 || std::strcmp(name, "System.UInt64") == 0)
+    {
+        const int64_t va = *reinterpret_cast<const int64_t*>(payload(a));
+        const int64_t vb = *reinterpret_cast<const int64_t*>(payload(b));
+        return va < vb ? -1 : va > vb ? 1 : 0;
+    }
+    if (std::strcmp(name, "System.Double") == 0 || std::strcmp(name, "System.Single") == 0)
+    {
+        const double va = *reinterpret_cast<const double*>(payload(a));
+        const double vb = *reinterpret_cast<const double*>(payload(b));
+        return va < vb ? -1 : va > vb ? 1 : 0;
+    }
+    if (il2cpp_nullable_equals(a, b))
+    {
+        return 0;
+    }
+    return reinterpret_cast<uintptr_t>(a) < reinterpret_cast<uintptr_t>(b) ? -1 : 1;
+}
+
 //------------------------------------------------------------------------------
 // icall_box_date_time / icall_unbox_date_time
 //------------------------------------------------------------------------------
@@ -219,6 +276,25 @@ Il2CppGuid icall_unbox_guid(Il2CppObject* obj)
     if (obj == nullptr) ThrowBoxNull();
     if (!IsBoxOf(obj, &System_Guid_class)) ThrowBoxInvalidCast("Guid");
     return BoxedGuid(obj);
+}
+
+//------------------------------------------------------------------------------
+// icall_nullable_box_int32 / icall_nullable_unbox_int32
+// int32 payload boxed as System_Int32_class (op_Implicit/int -> Nullable<int>).
+//------------------------------------------------------------------------------
+Il2CppObject* icall_nullable_box_int32(int32_t value)
+{
+    return il2cpp_box_int32(&System_Int32_class, value);
+}
+
+int32_t icall_nullable_unbox_int32(Il2CppObject* obj)
+{
+    if (obj == nullptr)
+        ThrowNullableNoValue();
+    if (!IsBoxOf(obj, &System_Int32_class)) ThrowBoxInvalidCast("Int32");
+    int32_t v;
+    std::memcpy(&v, reinterpret_cast<char*>(obj) + kNullableBoxPayloadOffset, sizeof(v));
+    return v;
 }
 
 //------------------------------------------------------------------------------

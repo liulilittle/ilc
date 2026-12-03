@@ -65,6 +65,22 @@ CORE_OWNERS = frozenset([
     "System.Environment", "System.GC", "System.Type", "System.Activator",
     "System.Threading.Thread", "System.Threading.Monitor",
     "System.Threading.Interlocked",
+    # nb113: System.StringComparer -- the abstract base a program names
+    # directly for the static getters AND the instance Compare/Equals/
+    # GetHashCode surface (Roslyn declares those on the base). Widening the
+    # gate is deliberate: the baseline gains the one still-unmapped member
+    # (Create) and the 12 resolved rows move to the resolved baseline.
+    "System.StringComparer",
+    # 774: the four generic collection interfaces. Their members are abstract
+    # and hintless (no concrete receiver in a meta scan), so they are the only
+    # remaining net48 public-api unmapped rows. Widening is deliberate -- the
+    # gate now audits them explicitly in-baseline (their folds still resolve
+    # at real call sites via the receiver-gated TryMap*Interface arms; see
+    # MethodRefResolver.cs ICollection`1/IList`1 cases).
+    "System.Collections.Generic.ICollection`1",
+    "System.Collections.Generic.IDictionary`2",
+    "System.Collections.Generic.IList`1",
+    "System.Collections.Generic.IReadOnlyDictionary`2",
 ])
 
 
@@ -92,8 +108,6 @@ def load_resolved_core(path):
             continue
         if p[3] != "publicapi" or p[4] != "resolved":
             continue
-        if p[0] not in CORE_OWNERS:
-            continue
         keys.add((p[0], p[1], p[2]))
     return keys
 
@@ -105,8 +119,6 @@ def load_unmapped_core(path):
         if len(p) < 5:
             continue
         if p[3] != "publicapi" or p[4] != "unmapped":
-            continue
-        if p[0] not in CORE_OWNERS:
             continue
         keys.add((p[0], p[1], p[2]))
     return keys

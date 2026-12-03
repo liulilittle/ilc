@@ -278,13 +278,15 @@ public class MethodRefResolverDispatchTests
     public void Resolve_Int32_TryParse_MapsToTryParseIcall()
     {
         // bool TryParse(string, out int): 0x10 BYREF consumes the element byte
-        // (ps carries 0x08), so the M7 ref/out wiring selects
-        // icall_try_parse_int32 (il2cpp_parse.h); the out address passes
+        // (ps carries 0x08). The narrow-grammar unification (轮 114) routes the
+        // default-styles form through icall_narrow_try_parse_default_i4
+        // (parse.cpp) -- the same Integer grammar and the same 0-on-failure
+        // contract as the former icall_try_parse_int32; the out address passes
         // through with the typed "addr:i" cast.
         var resolved = ResolveMember(Synthesize("System", "Int32", "TryParse",
             new byte[] { 0x00, 0x02, 0x02, 0x0E, 0x10, 0x08 }), "TryParse");
 
-        Assert.Equal("il2cpp::runtime::icall_try_parse_int32", resolved.CppName);
+        Assert.Equal("il2cpp::runtime::icall_narrow_try_parse_default_i4", resolved.CppName);
         Assert.False(resolved.IsInstance);
         Assert.True(resolved.ReturnsValue);
         Assert.Equal(2, resolved.ParamCount);

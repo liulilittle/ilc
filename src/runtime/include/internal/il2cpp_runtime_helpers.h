@@ -92,6 +92,22 @@ bool icall_runtime_helpers_try_ensure_sufficient_execution_stack();
 // handle rides as an intptr_t (reflecthandle.h value model).
 void icall_runtime_helpers_compile_method(intptr_t methodHandle);
 
+// 轮 213: the CER (Constrained Execution Regions) pair + the string-data
+// offset. PrepareConstrainedRegions / PrepareConstrainedRegionsNoOP are
+// regions hints the CLR's native preparer honours (a try/catch whose catch
+// must not be aborted mid-state); an AOT image already emits synchronous
+// frames and has no preparer, so both are no-ops.
+void icall_runtime_helpers_prepare_constrained_regions();
+void icall_runtime_helpers_prepare_constrained_regions_noop();
+
+// RuntimeHelpers.get_OffsetToStringData() -> int32: the byte offset of the
+// UTF-16 payload inside System.String (the object header + int32 length).
+// net48 pins 12 on x64 / 8 on x86; this runtime's Il2CppString is
+// { Il2CppObject obj; int32 length; char16 chars[]; } so the answer is
+// offsetof(chars). Carried as the ABI constant so the emitter cannot bake a
+// host-dependent number.
+int32_t icall_runtime_helpers_get_offset_to_string_data();
+
 // RuntimeHelpers.PrepareMethod(RuntimeMethodHandleInternal, IntPtr*
 // instantiation, int count) -> void (the net48 public shape is
 // PrepareMethod(RuntimeMethodHandle, RuntimeTypeHandle[])). A JIT-prepare

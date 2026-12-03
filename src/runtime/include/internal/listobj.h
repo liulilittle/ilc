@@ -33,6 +33,27 @@ bool il2cpp_is_list_obj(Il2CppObject* obj);
 Il2CppObject* il2cpp_list_obj_create();
 Il2CppObject* il2cpp_list_obj_create_with_capacity(int32_t capacity);
 
+// TrimExcess(): shrink the items array to Count when Count is below 90% of
+// the current capacity (net48: count * 10 < capacity * 9, integer form).
+// A count at or above the threshold is a no-op; Count 0 yields a zero-length
+// array. Same contract as the listi4 domain.
+void il2cpp_list_obj_trim_excess(Il2CppObject* self);
+
+// AsReadOnly(): a ReadOnlyCollection<T> VIEW over this list (net48 wraps the
+// List<T> itself, so a later mutation is visible through the wrapper). The
+// runtime's readonlycollection carrier stores the list OBJECT (not a snapshot
+// array) and dispatches its members to the list domain.
+Il2CppObject* il2cpp_list_obj_as_readonly(Il2CppObject* self);
+
+// ConvertAll<TOutput>(Converter<T,TOutput>): a NEW List<TOutput> whose
+// element i is converter(element i). 'kind' selects the result storage:
+//   0 -> listobj reference storage (TOutput is a managed reference)
+//   2 -> listobj int64-boxed storage (TOutput is int64)
+//   4 -> listobj double-boxed storage (TOutput is double)
+//   12/13/14/15/16 -> the matching listobj value forwarder family
+// Any other kind is rejected (NotSupportedException).
+Il2CppObject* il2cpp_list_obj_convert_all(Il2CppObject* self, Il2CppObject* converter, int32_t kind);
+
 //------------------------------------------------------------------------------
 // List<T>(int capacity) / List<T>(IEnumerable<T>) -- the SELF-MUTATING ctor
 // ABI (the il2cpp_list_i4_create_with_capacity/_with_collection convention):

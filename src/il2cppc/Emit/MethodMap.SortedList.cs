@@ -123,7 +123,10 @@ public static partial class MethodRefResolver
             case "get_Values": return I("il2cpp::runtime::il2cpp_sortedlist_get_values", 0, true, true, true, new[] { "" },
                 returnTypeName: "System.Collections.SortedList.ValueList");
             case "Clear": return I("il2cpp::runtime::il2cpp_sortedlist_clear", 0, false, false, true, new[] { "" });
-            default: return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no SortedList surface): {owner}.{name} -- " +
+                "the AOT synchronous-completion model has no SortedList surface " +
+                "[Reference Source mscorlib/system/collections/sortedlist.cs]");
         }
     }
 
@@ -297,8 +300,10 @@ public static partial class MethodRefResolver
                 if (count != 0) return null;
                 return I("il2cpp::runtime::icall_sortedlist_is_get_keys", 0, true, true, true, new[] { "" },
                     returnTypeName: "System.Int32[]");
-            default:
-                return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no SortedList surface): SortedList.GetKeys -- " +
+                "the AOT synchronous-completion model has no SortedList surface " +
+                "[Reference Source mscorlib/system/collections/sortedlist.cs]");
         }
     }
 

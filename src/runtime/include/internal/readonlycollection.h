@@ -1,21 +1,23 @@
 //------------------------------------------------------------------------------
 // readonlycollection.h -- System.Collections.ObjectModel.ReadOnlyCollection<T>.
 //
-// The type is a thin VIEW over an existing array: it stores the array and
-// answers every member by delegating to it. net48's ReadOnlyCollection<T>
-// wraps an IList<T>; the wired surface here is the one Array.AsReadOnly
-// produces (an array), so the carrier is the array itself.
+// The type is a thin VIEW over an existing IList<T>: it stores the wrapped
+// object and answers every member by delegating to it. net48's
+// ReadOnlyCollection<T> wraps an IList<T>; the two wired producers are
+//   * Array.AsReadOnly<T>(T[]) -> the carrier holds the array,
+//   * List<T>.AsReadOnly()      -> the carrier holds the LIST OBJECT (a live
+//     view: a later mutation through the original list is visible).
 //
 //   struct Il2CppReadOnlyCollection
 //   {
 //       Il2CppObject obj;      // object header: klass pointer
-//       Il2CppArray* list;     // the wrapped array (GC ref, bitmap bit 1)
+//       Il2CppObject* list;    // the wrapped array OR list (GC ref, bit 1)
 //   };
 //
 // GC SAFETY: instanceSize 16, refFieldBitmap bit 1 (slot 1 = the wrapped
-// array). The collector keeps the array reachable for as long as the wrapper
-// is, which is what makes the view semantics correct: a write through the
-// ORIGINAL array is visible through the wrapper (net48 contract).
+// object). The collector keeps that object reachable for as long as the
+// wrapper is, which is what makes the view semantics correct: a write through
+// the ORIGINAL container is visible through the wrapper (net48 contract).
 //
 // ELEMENT FAMILIES: the wrapper is element-agnostic -- it stores the array and
 // reads elements through the shared boxed accessor, so one implementation
@@ -38,7 +40,7 @@ struct Il2CppArray;
 struct Il2CppReadOnlyCollection
 {
     Il2CppObject obj;      // object header (klass pointer)
-    Il2CppArray* list;     // the wrapped array (GC ref)
+    Il2CppObject* list;    // the wrapped array OR list (GC ref)
 };
 
 // The runtime descriptor (registered lazily on first use).
@@ -47,6 +49,13 @@ Il2CppClass* il2cpp_readonlycollection_class();
 // Array.AsReadOnly<T>(T[] array) -- allocate the wrapper over 'array'.
 // A null array raises ArgumentNullException("array") (net48).
 Il2CppObject* il2cpp_readonlycollection_create(Il2CppObject* array);
+
+// List<T>.AsReadOnly() -- allocate the wrapper over the LIST OBJECT (net48
+// wraps the List<T> itself, so the wrapper is a live VIEW: a later mutation
+// through the original list is visible through the wrapper). The carrier's
+// slot 1 holds the list; the member entries dispatch to the list domain when
+// the wrapped object is a List, otherwise to the array domain above.
+Il2CppObject* il2cpp_readonlycollection_create_list(Il2CppObject* list);
 
 // int Count: the wrapped array's length.
 int32_t il2cpp_readonlycollection_get_count(Il2CppObject* self);

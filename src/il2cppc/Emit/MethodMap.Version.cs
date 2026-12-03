@@ -72,11 +72,17 @@ public static partial class MethodRefResolver
                         new[] { "", "i" });
                 return null;
             case "CompareTo":
-                if (count == 1 && ps[0] == 0x12)
+                // 轮 213: CompareTo(object) -- the SAME runtime icall as the
+                // (Version) overload. icall_version_compare already implements
+                // net48's contract for a non-Version argument (null -> 1, a
+                // foreign object -> ArgumentException "Object must be of type
+                // System.Version."), which is exactly the object-overload
+                // behaviour; only the declared parameter type differs.
+                if (count == 1 && ps[0] is 0x12 or 0x1C)
                     return I("il2cpp::runtime::icall_version_compare", 1, true, false, true);
                 return null;
             case "Equals":
-                if (count == 1 && ps[0] == 0x12)
+                if (count == 1 && ps[0] is 0x12 or 0x1C)
                     return I("il2cpp::runtime::icall_version_equals", 1, true, false, true);
                 return null;
             case "Parse":

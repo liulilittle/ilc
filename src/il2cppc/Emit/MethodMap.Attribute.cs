@@ -1,3 +1,5 @@
+using System.Linq;
+
 namespace Il2Cpp.Transpiler.Emit;
 
 //------------------------------------------------------------------------------
@@ -119,9 +121,13 @@ public static partial class MethodRefResolver
             {
                 casts = new[] { "" };
             }
-            else if (ps.Length == 2 && ps[1] == 0x02)
+            else if (ps.Length == 2 && ps[1] is 0x02 or 0x16 or 0x17)
             {
-                // (element, inherit) -> (element, nullptr, inherit)
+                // (element, inherit) -> (element, nullptr, inherit).
+                // IL encodes inherit as ldc.i4.0/1 (I4 0x16/0x17), not BOOL 0x02
+                // -- accept both so the bool overload isn't mistaken for
+                // (element, attributeType) and the bool value passed as an
+                // attributeType name (attrinherit GAP).
                 argOrder = new[] { 0, -1, 1 };
                 casts = new[] { "", "", "i" }; // slot 1 (nullptr) has no cast
             }
@@ -182,6 +188,25 @@ public static partial class MethodRefResolver
             throw new NotSupportedException(
                 "LOUD whitelist (no runtime descriptor/model): instance Attribute members are not wired -- attribute instances " +
                 "are registry objects without a managed model [Reference Source: net48 mscorlib System.Attribute]");
+        // 轮198: the remaining instance surface. net48 Attribute.Equals(object)
+        // and GetHashCode are the Object virtual defaults; there is no managed
+        // attribute object model in this runtime, so they cannot produce a
+        // value -- LOUD (a silent wrong answer would be worse). IsDefault-
+        // Attribute() is abstract on net48 (no base implementation) and every
+        // concrete attribute class overrides it with its own semantics; this
+        // runtime has no per-attribute-class body, so LOUD too.
+        if (name is "Equals" or "GetHashCode" or "IsDefaultAttribute")
+        {
+            var why = name switch
+            {
+                "Equals" => "Attribute.Equals(object) is the Object default (reference equality) and the runtime keeps no managed attribute instances",
+                "GetHashCode" => "Attribute.GetHashCode is the Object default and the runtime keeps no managed attribute instances",
+                _ => "Attribute.IsDefaultAttribute is abstract (each attribute class supplies its own semantics), which the AOT model does not carry",
+            };
+            throw new NotSupportedException(
+                $"LOUD whitelist (no managed Attribute object model): System.Attribute::{name} -- net48 {why}" +
+                " [Reference Source: net48 mscorlib System.Attribute]");
+        }
         return null;
     }
 }

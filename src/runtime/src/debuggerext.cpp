@@ -111,4 +111,16 @@ void il2cpp_debugger_log(int32_t level, Il2CppString* category, Il2CppString* me
     il2cpp::il2cpp_pinvoke_utf8_free(msg);
 }
 
+int32_t il2cpp_debugger_launch()
+{
+    // ILC never launches/attaches a debugger UI: report "not launched". The
+    // value is the bool result (net48 Launch returns true when it attaches).
+    return 0;
+}
+
+void il2cpp_debugger_notify_cross_thread_dependency()
+{
+    // A CLR debugger/profiler hint; an AOT image has no listener. No-op.
+}
+
 }} // namespace il2cpp::runtime

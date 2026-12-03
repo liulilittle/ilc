@@ -116,6 +116,54 @@ public static partial class MethodRefResolver
                 if (count == 0)
                     return I("il2cpp::il2cpp_gc_cancel_full_gc_notification", 0, true, false, false);
                 return null;
+            // 轮 126: GC.TryStartNoGCRegion -- the four net48 overloads share
+            // one runtime entry; the SECOND parameter's code picks hasLohSize
+            // (0x0A int64 -> true; 0x02 bool -> false) and the third argument
+            // (lohSize / disallowFullBlockingGC) rides as a drop when absent.
+            // Validation + the in-progress flag live in the runtime (gcapi.cpp).
+            case "TryStartNoGCRegion":
+                if (count == 1 && ps[0] == 0x0A)
+                    return I("il2cpp::runtime::icall_gc_try_start_no_gc_region", 1, true, false, false,
+                        new[] { "l" }, "i");
+                if (count == 2 && ps[0] == 0x0A && ps[1] == 0x02)
+                    return I("il2cpp::runtime::icall_gc_try_start_no_gc_region_disallow", 2, true, false, false,
+                        new[] { "l", "i" }, "i");
+                if (count == 2 && ps[0] == 0x0A && ps[1] == 0x0A)
+                    return I("il2cpp::runtime::icall_gc_try_start_no_gc_region_loh", 2, true, false, false,
+                        new[] { "l", "l" }, "i");
+                if (count == 3 && ps[0] == 0x0A && ps[1] == 0x0A && ps[2] == 0x02)
+                    return I("il2cpp::runtime::icall_gc_try_start_no_gc_region_loh_disallow", 3, true, false, false,
+                        new[] { "l", "l", "i" }, "i");
+                return null;
+            // 轮 126: GC.EndNoGCRegion -- the state-aware twin of the internal
+            // _EndNoGCRegion status arm above. Outside a region it raises
+            // InvalidOperationException; inside, it clears the region (net48
+            // GC.cs:569). This collector grants a region via
+            // TryStartNoGCRegion, so the state is real.
+            case "EndNoGCRegion":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_gc_end_no_gc_region_public_with_state", 0, false, false, false);
+                return null;
+            // 轮 126: GC.WaitForFullGCApproach / WaitForFullGCComplete -- the
+            // CoreLib-internal status helpers. The parameterless overload passes
+            // -1 (GC.cs:486/498); the timeout overload passes the value after
+            // the < -1 range check (GC.cs:491/503).
+            case "WaitForFullGCApproach":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_gc_wait_for_full_gc_approach", 0, true, false, false,
+                        null, "i", appendLiterals: new[] { "-1" });
+                if (count == 1 && ps[0] == 0x08)
+                    return I("il2cpp::runtime::icall_gc_wait_for_full_gc_approach", 1, true, false, false,
+                        new[] { "i" }, "i");
+                return null;
+            case "WaitForFullGCComplete":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_gc_wait_for_full_gc_complete", 0, true, false, false,
+                        null, "i", appendLiterals: new[] { "-1" });
+                if (count == 1 && ps[0] == 0x08)
+                    return I("il2cpp::runtime::icall_gc_wait_for_full_gc_complete", 1, true, false, false,
+                        new[] { "i" }, "i");
+                return null;
             // net9/10 E2E icallcase namespace fix: these two live in
             // il2cpp_gc.h = namespace il2cpp (the GC API layer), NOT
             // il2cpp::runtime -- the wrong prefix failed to compile.
@@ -517,15 +565,6 @@ public static partial class MethodRefResolver
                     return I("il2cpp::runtime::icall_gc_get_total_pause_duration", 0, true, false, false,
                         null, "ts", returnTypeName: "System.TimeSpan");
                 return null;
-            case "EndNoGCRegion":
-                // public static void EndNoGCRegion(): the wrapper throws
-                // InvalidOperationException when the internal status is
-                // NotInProgress -- measured on the shipped runtime as
-                // "NoGCRegion mode must be set." The runtime entry raises the
-                // same exception (this collector never grants a NoGC region).
-                if (count == 0)
-                    return I("il2cpp::runtime::icall_gc_end_no_gc_region_public", 0, false, false, false);
-                return null;
             case "RegisterNoGCRegionCallback":
                 // public static void RegisterNoGCRegionCallback(long
                 // totalSize, Action callback): same measured contract as
@@ -545,7 +584,10 @@ public static partial class MethodRefResolver
                 if (count == 0)
                     return I("il2cpp::runtime::icall_gc_refresh_memory_limit", 0, false, false, false);
                 return null;
-            default: return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no GC surface): {owner}.{name} -- " +
+                "the AOT synchronous-completion model has no GC surface " +
+                "[Reference Source mscorlib/system/gc.cs]");
         }
     }
 

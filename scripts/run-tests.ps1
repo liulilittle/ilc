@@ -462,7 +462,20 @@ foreach ($caseDir in $caseDirs) {
         Deploy-NativeLibs $buildDir
         $actual = Invoke-NativeRun "$buildDir/il2cpp_gen_exe.exe" -WorkingDirectory $caseCwd
     } else {
-        cmd /c "cmake -S `"$gen`" -B `"$buildDir`" -G `"MinGW Makefiles`" -DCMAKE_BUILD_TYPE=Release 2>nul" | Out-Null
+        # CCACHE-LAUNCHER: every case rebuilds the 180-file runtime from scratch; ccache
+        # (wired as an explicit CMAKE launcher, NOT a masquerade symlink -- the masquerade
+        # form dies with STATUS_ENTRYPOINT_NOT_FOUND on this mingw build) cuts the shared
+        # runtime compilation from ~3min to ~14s on a warm cache. Opt out with IL2CPP_NO_CCACHE=1.
+        $ccacheLauncher = ""
+        if ($env:IL2CPP_NO_CCACHE -ne '1') {
+            $ccacheExe = Get-Command ccache -ErrorAction SilentlyContinue
+            if ($ccacheExe) {
+                if (-not $env:CCACHE_DIR -and $env:TEMP) { $env:CCACHE_DIR = "$Root\.opencode\tmp\ccache" }
+                if (-not $env:CCACHE_MAXSIZE) { $env:CCACHE_MAXSIZE = "30G" }
+                $ccacheLauncher = "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache"
+            }
+        }
+        cmd /c "cmake -S `"$gen`" -B `"$buildDir`" -G `"MinGW Makefiles`" -DCMAKE_BUILD_TYPE=Release $ccacheLauncher 2>nul" | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "cmake configure $name failed" }
 # P2-HARDEN #4: g++ strict-aliasing warnings (interlocked.cpp etc.) go to
         # STDERR; under PS 5.1 + $ErrorActionPreference=Stop they surface as

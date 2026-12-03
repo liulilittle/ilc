@@ -554,6 +554,30 @@ public static partial class MethodRefResolver
                         if (ps.Length == 1)
                             return I("il2cpp::runtime::icall_convert_is_dbnull", 1, true, false, false, new[] { "" });
                         return null;
+                    // 轮 133: Convert.ChangeType -- the four overloads.
+                    //   (object, Type) / (object, TypeCode) and their
+                    //   IFormatProvider twins. The runtime models a Type value
+                    //   as its full-name STRING and pins the invariant numeric
+                    //   formats, so the provider is DROPPED and both Type
+                    //   shapes ride the same "name string" slot.
+                    case "ChangeType":
+                        // (object value, Type conversionType)
+                        if (ps.Length == 2 && ps[0] == 0x1C && ps[1] == 0x12)
+                            return I("il2cpp::runtime::icall_convert_change_type", 2, true, true, false,
+                                new[] { "", "" }, returnTypeName: "System.Object");
+                        // (object value, Type conversionType, IFormatProvider provider)
+                        if (ps.Length == 3 && ps[0] == 0x1C && ps[1] == 0x12 && ps[2] == 0x12)
+                            return I("il2cpp::runtime::icall_convert_change_type", 3, true, true, false,
+                                new[] { "", "", "drop" }, returnTypeName: "System.Object");
+                        // (object value, TypeCode typeCode)
+                        if (ps.Length == 2 && ps[0] == 0x1C && ps[1] == 0x11)
+                            return I("il2cpp::runtime::icall_convert_change_type_code", 2, true, true, false,
+                                new[] { "", "i" }, returnTypeName: "System.Object");
+                        // (object value, TypeCode typeCode, IFormatProvider provider)
+                        if (ps.Length == 3 && ps[0] == 0x1C && ps[1] == 0x11 && ps[2] == 0x12)
+                            return I("il2cpp::runtime::icall_convert_change_type_code", 3, true, true, false,
+                                new[] { "", "i", "drop" }, returnTypeName: "System.Object");
+                        return null;
                     default: return null;
                 }
             case "System.BitConverter":

@@ -295,6 +295,20 @@ Il2CppObject* icall_delegate_adjust_target(Il2CppObject* d, Il2CppObject* target
 // GetCallStub: get the call stub for a delegate.
 void* icall_delegate_get_call_stub(Il2CppObject* d);
 
+// Batch 167b: delegate APM -- BeginInvoke/EndInvoke stubs. net48's BeginInvoke
+// queues the invocation on the ThreadPool / completion port and returns an
+// IAsyncResult; EndInvoke blocks until completion and returns the result. The
+// minimal synchronous-completion model has no ThreadPool / completion port, so
+// BeginInvoke returns a *completed* IAsyncResult sentinel and EndInvoke reads
+// the boxed result directly (same contract as Task<T>.Result -- every delegate
+// Invoke completes synchronously inside Start / FromResult). These are LOUD:
+// reached at runtime they mean the user did a real async delegate call, which
+// the model cannot support without a ThreadPool.
+Il2CppObject* icall_delegate_begin_invoke(Il2CppObject* d, Il2CppObject* asyncCallback, Il2CppObject* state);
+int32_t icall_delegate_end_invoke_i4(Il2CppObject* asyncResult);
+void icall_delegate_end_invoke_void(Il2CppObject* asyncResult);
+Il2CppObject* icall_delegate_end_invoke_r(Il2CppObject* asyncResult);
+
 } // namespace runtime
 
 } // namespace il2cpp

@@ -85,18 +85,16 @@ public class MethodMapSafeHandleTests
     }
 
     //--------------------------------------------------------------------------
-    // Out-of-surface members fall back to the generated-name path
+    // Out-of-surface handling: DangerousGetHandle IS wired (0-arg -> the
+    // stored-handle reader); the LOUD arm only covers a foreign arity.
     //--------------------------------------------------------------------------
     [Fact]
-    public void Resolve_SafeHandle_DangerousGetHandle_FallsBackToGeneratedName()
+    public void Resolve_SafeHandle_DangerousGetHandle_ZeroArg_MapsToIcall()
     {
-        // DangerousGetHandle is outside the mapped surface (the runtime has no
-        // stored handle field -- the minimal model tracks only the ref count)
-        // -- the fallback keeps it loud at C++ link time.
         var resolved = ResolveMember(Synthesize("System.Runtime.InteropServices", "SafeHandle", "DangerousGetHandle", Sig(0x17)), "DangerousGetHandle");
 
-        Assert.StartsWith("System_Runtime_InteropServices_SafeHandle_", resolved.CppName);
-        Assert.Matches("^[A-Za-z_][A-Za-z0-9_]*$", resolved.CppName);
+        Assert.Equal("il2cpp::runtime::icall_safehandle_dangerous_get_handle", resolved.CppName);
+        Assert.True(resolved.ReturnsValue);
     }
 
     //--------------------------------------------------------------------------

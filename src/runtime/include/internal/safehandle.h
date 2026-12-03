@@ -53,4 +53,27 @@ void icall_safehandle_dangerous_release(Il2CppObject* self);
 // count is unchanged); idempotent.
 void icall_safehandle_set_handle_as_invalid(Il2CppObject* self);
 
+// icall_safehandle_create(): allocate a fresh SafeHandle object (refCount=1,
+// closed=false). Used by FileStream.get_SafeFileHandle -- the minimal model
+// wraps the stream handle registry index in a SafeHandle side-table entry.
+Il2CppObject* icall_safehandle_create();
+
+// icall_safehandle_create_invalid(): allocate a SafeHandle already marked
+// closed (for closed/null streams).
+Il2CppObject* icall_safehandle_create_invalid();
+
+// icall_safehandle_dangerous_is_closed(self): 1 if the handle entry is closed.
+int32_t icall_safehandle_dangerous_is_closed(Il2CppObject* self);
+
+// icall_safehandle_dangerous_is_invalid(self): 1 when the handle is closed AND
+// its stored native handle value is the invalid sentinel (-1). The side table
+// has no per-handle storage (the minimal model carries refCount + closed only),
+// so this returns the CLOSED bit as the conservative net48 answer -- a closed
+// handle reads IsInvalid = true; an open handle with no OS value read false.
+int32_t icall_safehandle_dangerous_is_invalid(Il2CppObject* self);
+
+// icall_safehandle_close(self): mark the handle closed (idempotent), the same
+// state transition as DangerousRelease reaching zero refs / SetHandleAsInvalid.
+void icall_safehandle_close(Il2CppObject* self);
+
 }} // namespace il2cpp::runtime

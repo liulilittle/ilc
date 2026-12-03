@@ -24,6 +24,9 @@
 #include "il2cpp_conv.h"      // batch 8: the conv.ovf.* / conv.* object-source helpers
 #include "timeext2.h"         // convdt: il2cpp_datetime_parse (Convert.ToDateTime(string))
 #include "il2cpp_datatable.h" // convdt: il2cpp_datatable_is_dbnull (Convert.IsDBNull)
+#include "il2cpp_boxing_ext.h"  // 轮 133: icall_box_bool/char/double (ChangeType)
+#include "il2cpp_boxing_ext2.h" // 轮 133: icall_box_{byte,short,uint,long,ulong,float,decimal}
+#include "il2cpp_runtime.h"     // 轮 133: il2cpp_box_int32 (ChangeType int32 target)
 
 #include <cmath>
 #include <cstdint>
@@ -1759,6 +1762,206 @@ Il2CppDateTime icall_convert_to_datetime_cast()
 bool icall_convert_is_dbnull(Il2CppObject* value)
 {
     return il2cpp_datatable_is_dbnull(value);
+}
+
+//------------------------------------------------------------------------------
+// 轮 133: Convert.ChangeType -- the four overloads (see il2cpp_convert.h for
+// the measured net48 contract).
+//
+// 'typeName' is the managed Type VALUE (the transpiler's typeof fold produces
+// the full-name STRING). A non-string Type value is treated as a null type
+// (ArgumentNullException) -- the runtime has no other Type representation.
+//
+// The conversion reuses the existing Convert-to-<target>-obj helpers, which
+// already carry the net48 numeric rules (rounding for float sources, checked
+// narrowing, FormatException on bad text) and the InvalidCastException arm.
+// TypeCode.Object (1) is the identity; TypeCode.Empty (0) / DBNull (2) have no
+// conversion and throw InvalidCastException.
+//
+// DOCUMENTED DEVIATION: the IFormatProvider argument is IGNORED (the runtime
+// pins the invariant numeric formats) -- the transpiler drops it.
+//------------------------------------------------------------------------------
+namespace {
+
+// The target family decided by the ChangeType type name / TypeCode.
+enum class ChangeTarget : int32_t
+{
+    None = 0,
+    Object,
+    Boolean,
+    Char,
+    SByte,
+    Byte,
+    Int16,
+    UInt16,
+    Int32,
+    UInt32,
+    Int64,
+    UInt64,
+    Single,
+    Double,
+    Decimal,
+    String,
+};
+
+ChangeTarget TargetFromTypeCode(int32_t typeCode)
+{
+    switch (typeCode)
+    {
+        case 1:  return ChangeTarget::Object;
+        case 3:  return ChangeTarget::Boolean;
+        case 4:  return ChangeTarget::Char;
+        case 5:  return ChangeTarget::SByte;
+        case 6:  return ChangeTarget::Byte;
+        case 7:  return ChangeTarget::Int16;
+        case 8:  return ChangeTarget::UInt16;
+        case 9:  return ChangeTarget::Int32;
+        case 10: return ChangeTarget::UInt32;
+        case 11: return ChangeTarget::Int64;
+        case 12: return ChangeTarget::UInt64;
+        case 13: return ChangeTarget::Single;
+        case 14: return ChangeTarget::Double;
+        case 15: return ChangeTarget::Decimal;
+        case 18: return ChangeTarget::String;
+        default: return ChangeTarget::None; // Empty(0) / DBNull(2) / invalid
+    }
+}
+
+// The target family decided by the FULL managed type name (typeof fold form).
+ChangeTarget TargetFromTypeName(const Il2CppString* name)
+{
+    if (name == nullptr) return ChangeTarget::None;
+    const int32_t len = name->length;
+    const char16_t* p = name->chars;
+    auto eq = [p, len](const char* lit) -> bool {
+        int32_t i = 0;
+        for (; i < len; ++i)
+        {
+            const char c = lit[i];
+            if (c == '\0') return false;
+            if (p[i] != static_cast<char16_t>(c)) return false;
+        }
+        return lit[i] == '\0';
+    };
+    if (eq("System.Object")) return ChangeTarget::Object;
+    if (eq("System.Boolean")) return ChangeTarget::Boolean;
+    if (eq("System.Char")) return ChangeTarget::Char;
+    if (eq("System.SByte")) return ChangeTarget::SByte;
+    if (eq("System.Byte")) return ChangeTarget::Byte;
+    if (eq("System.Int16")) return ChangeTarget::Int16;
+    if (eq("System.UInt16")) return ChangeTarget::UInt16;
+    if (eq("System.Int32")) return ChangeTarget::Int32;
+    if (eq("System.UInt32")) return ChangeTarget::UInt32;
+    if (eq("System.Int64")) return ChangeTarget::Int64;
+    if (eq("System.UInt64")) return ChangeTarget::UInt64;
+    if (eq("System.Single")) return ChangeTarget::Single;
+    if (eq("System.Double")) return ChangeTarget::Double;
+    if (eq("System.Decimal")) return ChangeTarget::Decimal;
+    if (eq("System.String")) return ChangeTarget::String;
+    return ChangeTarget::None;
+}
+
+// Apply the conversion to 'value'. A null 'type' pointer means "the Type
+// argument was null" -> ArgumentNullException; a null VALUE is a legitimate
+// input (only the String / Object targets accept it -- see the caller).
+[[noreturn]] void ThrowChangeTypeInvalidCast()
+{
+    il2cpp_throw_new(
+        "System.InvalidCastException,System.InvalidCastException,System.SystemException,System.Exception",
+        "Invalid cast from the source value to the requested type.");
+}
+
+Il2CppObject* ChangeTypeCore(Il2CppObject* value, ChangeTarget target)
+{
+    switch (target)
+    {
+        // TypeCode.Object / the object target is the IDENTITY conversion.
+        case ChangeTarget::Object:
+            return value;
+        // Attribute targets: a null source yields null for the STRING target
+        // (net48: ChangeType(null, typeof(string)) == null -- NOT ""), and a
+        // non-null source produces its text.
+        case ChangeTarget::String:
+            return value == nullptr
+                ? nullptr
+                : reinterpret_cast<Il2CppObject*>(icall_convert_to_string_obj(value));
+        case ChangeTarget::Boolean:
+            return icall_box_bool(icall_convert_to_bool_obj(value) != 0);
+        case ChangeTarget::Char:
+            return icall_box_char(icall_convert_to_char_obj(value));
+        case ChangeTarget::SByte:
+            return icall_box_sbyte(icall_convert_to_sbyte_obj(value));
+        case ChangeTarget::Byte:
+            return icall_box_byte(icall_convert_to_byte_obj(value));
+        case ChangeTarget::Int16:
+            return icall_box_short(icall_convert_to_int16_obj(value));
+        case ChangeTarget::UInt16:
+            return icall_box_ushort(icall_convert_to_uint16_obj(value));
+        case ChangeTarget::Int32:
+            return il2cpp_box_int32(nullptr, icall_convert_to_int32_obj(value));
+        case ChangeTarget::UInt32:
+            return icall_box_uint(static_cast<int32_t>(icall_convert_to_uint32_obj(value)));
+        case ChangeTarget::Int64:
+            return icall_box_long(icall_convert_to_int64_obj(value));
+        case ChangeTarget::UInt64:
+            return icall_box_ulong(icall_convert_to_uint64_obj(value));
+        case ChangeTarget::Single:
+            return icall_box_float(static_cast<double>(icall_convert_to_single_obj(value)));
+        case ChangeTarget::Double:
+            return icall_box_double(icall_convert_to_double_obj(value));
+        case ChangeTarget::Decimal:
+        {
+            Il2CppDecimal d{};
+            icall_convert_to_decimal_obj(&d, value);
+            return icall_box_decimal(&d);
+        }
+        default:
+            ThrowChangeTypeInvalidCast();
+    }
+}
+
+} // namespace
+
+Il2CppObject* icall_convert_change_type(Il2CppObject* value, Il2CppObject* typeName)
+{
+    // A null Type argument: the managed 'type' is the type-name string; a
+    // non-string Type value has no runtime representation (treated as null).
+    if (typeName == nullptr || typeName->klass == nullptr
+        || typeName->klass->name == nullptr
+        || std::strcmp(typeName->klass->name, "System.String") != 0)
+    {
+        il2cpp_throw_argument_null_exception("type");
+    }
+    const ChangeTarget target = TargetFromTypeName(reinterpret_cast<const Il2CppString*>(typeName));
+    // A null VALUE is only convertible for the String / Object targets; every
+    // numeric target raises InvalidCastException (measured cv3).
+    if (value == nullptr)
+    {
+        if (target == ChangeTarget::String || target == ChangeTarget::Object)
+        {
+            return ChangeTypeCore(nullptr, target);
+        }
+        if (target == ChangeTarget::None)
+        {
+            ThrowChangeTypeInvalidCast();
+        }
+        ThrowChangeTypeInvalidCast();
+    }
+    return ChangeTypeCore(value, target);
+}
+
+Il2CppObject* icall_convert_change_type_code(Il2CppObject* value, int32_t typeCode)
+{
+    const ChangeTarget target = TargetFromTypeCode(typeCode);
+    if (value == nullptr)
+    {
+        if (target == ChangeTarget::String || target == ChangeTarget::Object)
+        {
+            return ChangeTypeCore(nullptr, target);
+        }
+        ThrowChangeTypeInvalidCast();
+    }
+    return ChangeTypeCore(value, target);
 }
 
 }} // namespace il2cpp::runtime

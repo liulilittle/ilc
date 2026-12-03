@@ -112,14 +112,17 @@ public class MethodMapMarshalMissingTests
     }
 
     [Fact]
-    public void Resolve_Marshal_CreateObject_NullProgId_FallsThrough()
+    public void Resolve_Marshal_CreateObject_NullProgId_IsLoudWhitelist()
     {
-        // A non-string first param (e.g. object) falls through to the
-        // generated-name path -- the stub only handles the string form.
-        var m = ResolveMember(Synthesize("System.Runtime.InteropServices", "Marshal", "CreateObject",
-            Sig(Ret(0x12, 0x05), 0x1C)), "CreateObject");
+        // A non-string first param (e.g. object) is outside the stub's string
+        // form, and there is no interop-marshaling domain -- reject at resolve
+        // time, never emit a generated-name phantom.
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("System.Runtime.InteropServices", "Marshal", "CreateObject",
+                Sig(Ret(0x12, 0x05), 0x1C)), "CreateObject"));
 
-        Assert.StartsWith("System_Runtime_InteropServices_Marshal_CreateObject_", m.CppName);
+        Assert.Contains("Marshal::CreateObject", ex.Message);
+        Assert.Contains("whitelist", ex.Message);
     }
 
     //--------------------------------------------------------------------------

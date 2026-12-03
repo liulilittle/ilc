@@ -259,6 +259,15 @@ void il2cpp_throw_io_exception(const char* message)
     il2cpp_throw_new("System.IO.IOException,System.IO.IOException,System.SystemException,System.Exception",
                      message != nullptr ? message : "I/O error.");
 }
+// console134: IOException carrying an EXPLICIT HResult (see the header). The
+// managed Console device paths surface the failing Win32 call's code, so the
+// catch carrier must report 0x80070006 (ERROR_INVALID_HANDLE) and not COR_E_IO.
+void il2cpp_throw_io_exception_hresult(const char* message, int32_t hresult)
+{
+    throw DotNetException(
+        "System.IO.IOException,System.IO.IOException,System.SystemException,System.Exception",
+        message != nullptr ? message : "I/O error.", hresult);
+}
 
 //------------------------------------------------------------------------------
 // il2cpp_throw_file_not_found_exception -- System.IO.FileNotFoundException.

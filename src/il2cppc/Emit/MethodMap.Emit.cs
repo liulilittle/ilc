@@ -76,7 +76,10 @@ public static partial class MethodRefResolver
             ("System.Security.Policy.PEFileEvidenceFactory", "FireEvidenceGeneratedEvent", 2) => "il2cpp::runtime::il2cpp_qcall_emit_fire_evidence_generated_event",
             ("System.AppDomain", "GetGrantSet", 2) => "il2cpp::runtime::il2cpp_qcall_emit_get_grant_set",
             ("System.IO.IsolatedStorage.IsolatedStorageFile", "GetUsage", 1) => "il2cpp::runtime::il2cpp_qcall_emit_get_usage",
-            _ => null,
+            _ => throw new NotSupportedException(
+                $"LOUD whitelist (no dynamic assembly load context / no runtime codegen): {owner}::{name} -- " +
+                "the AOT synchronous-completion model cannot represent these ops " +
+                "[Reference Source mscorlib/system/reflection/emit/typebuilder.cs]"),
         };
         if (cpp == null) return null;
         if (ps.Length != count) return null;

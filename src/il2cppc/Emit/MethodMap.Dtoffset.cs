@@ -68,9 +68,40 @@ public static partial class MethodRefResolver
             case ".ctor":
                 if (ps.Length == 2 && ps[0] == 0x11 && ps[1] == 0x11)
                     return I("il2cpp::runtime::icall_dtoffset_ctor", 2, false, false, true, null, "dto");
+                // 轮204: .ctor(DateTime) -- DateTimeOffset(dateTime): the offset
+                // is ZERO when the DateTime kind is Utc, else the host local
+                // offset (net48 datetimeoffset.cs). RawSignature decodes both
+                // valuetype operands as 0x11, so the parameter-type text
+                // disambiguates from the (DateTime, TimeSpan) ctor above.
+                if (ps.Length == 1 && ps[0] == 0x11
+                    && (paramTypes ?? arg0Type ?? "").Contains("System.DateTime", StringComparison.Ordinal))
+                    return I("il2cpp::runtime::icall_dtoffset_ctor_datetime", 1, false, false, true, null, "dto");
                 if (ps.Length == 7 && ps[0] == 0x08 && ps[1] == 0x08 && ps[2] == 0x08
                     && ps[3] == 0x08 && ps[4] == 0x08 && ps[5] == 0x08 && ps[6] == 0x11)
                     return I("il2cpp::runtime::icall_dtoffset_ctor_ymd", 7, false, false, true, null, "dto");
+                // 轮204: .ctor(long ticks, TimeSpan offset) -- the UTC-tick ctor
+                // (net48 datetimeoffset.cs:267): the ticks are the UTC instant
+                // directly (no local conversion).
+                if (ps.Length == 2 && ps[0] == 0x0A && ps[1] == 0x11)
+                    return I("il2cpp::runtime::icall_dtoffset_ctor_ticks_offset", 2, false, false, true,
+                        new[] { "", "l", "ts" }, "dto");
+                // 轮204: .ctor(int,int,int,int,int,int,int, TimeSpan) / (..., Calendar,
+                // TimeSpan): the tick-count component ctor. net48 composes the
+                // LOCAL DateTime from y/m/d/h/m/s/ms then applies the offset.
+                // The 7 ms + the TimeSpan ride one runtime entry:
+                // icall_datetime_from_ymdhms_ms builds the local DateTime (the
+                // validated DateTime ctor path); this model has no per-Calendar
+                // ctor surface, so the 9-arg Calendar form drops that operand.
+                if (ps.Length == 8 && ps[0] == 0x08 && ps[1] == 0x08 && ps[2] == 0x08
+                    && ps[3] == 0x08 && ps[4] == 0x08 && ps[5] == 0x08 && ps[6] == 0x08
+                    && ps[7] == 0x11)
+                    return I("il2cpp::runtime::icall_dtoffset_ctor_ticks", 8, false, false, true,
+                        new[] { "", "", "", "", "", "", "", "ts" }, "dto");
+                if (ps.Length == 9 && ps[0] == 0x08 && ps[1] == 0x08 && ps[2] == 0x08
+                    && ps[3] == 0x08 && ps[4] == 0x08 && ps[5] == 0x08 && ps[6] == 0x08
+                    && ps[8] == 0x11)
+                    return I("il2cpp::runtime::icall_dtoffset_ctor_ticks", 9, false, false, true,
+                        new[] { "", "", "", "", "", "", "", "drop", "" }, "dto");
                 return null;
             // DateTime get_DateTime: the LOCAL time (UTC + offset) as a
             // DateTime value ("dt" result kind).
@@ -131,6 +162,11 @@ public static partial class MethodRefResolver
             case "Equals":
                 if (ps.Length == 1 && ps[0] == 0x11)
                     return I("il2cpp::runtime::icall_dtoffset_equals", 1, true, false, true, new[] { "deref:dto", "" });
+                // 轮204: static bool Equals(DateTimeOffset, DateTimeOffset) -- the
+                // two-value form delegates to the same UTC-instant comparison
+                // (the runtime's instance icall reads both operands as values).
+                if (ps.Length == 2 && ps[0] == 0x11 && ps[1] == 0x11)
+                    return I("il2cpp::runtime::icall_dtoffset_equals", 2, true, false, false, new[] { "", "" });
                 // bool Equals(object) -- net48: null -> false, a
                 // non-DateTimeOffset object -> false, a boxed DateTimeOffset ->
                 // UTC-instant equality (the offset is NOT part of it).
@@ -239,7 +275,10 @@ public static partial class MethodRefResolver
                     return I("il2cpp::runtime::icall_dtoffset_to_string_format", 1, true, true, true,
                         new[] { "deref:dto", "", "drop" }, providerCulture: true, argOrder: new[] { 0, -1, 1 });
                 return null;
-            default: return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (batch 167 sync-completion model has no DateTimeOffset surface): " +
+                $"System.DateTimeOffset.{name} -- " +
+                "non-model-expressable owner, reject at transpile time [Reference Source mscorlib/system/datetimeoffset.cs]");
         }
     }
 }

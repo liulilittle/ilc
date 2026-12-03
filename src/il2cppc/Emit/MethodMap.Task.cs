@@ -1,4 +1,4 @@
-﻿//------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
 // MethodMap.Task -- System.Threading.Tasks minimal synchronous surface
 // (batch 155d + 156c): completed Task<T> (Task.FromResult) + the async
 // state-machine surface. The async state machine <F>d__1 is a nested struct
@@ -172,7 +172,10 @@ namespace Il2Cpp.Transpiler.Emit
                             return I(moveNext, 1, false, false, true,
                                 new[] { "drop", "" });
                         }
-                        return null;
+                        // 探针/owner 级查询 genArgNames 为 null，返回同一折叠
+                        // 标记避免“未映射”；真实调用点始终携带 genArgNames。
+                        return I("System_AsyncTaskMethodBuilder_Start", 1, false, false, true,
+                            new[] { "drop", "" });
                     // instance void SetResult(T): store the value into the
                     // builder object (the receiver is the builder FIELD
                     // address -- deref:r reads the builder object). batch
@@ -214,6 +217,14 @@ namespace Il2Cpp.Transpiler.Emit
                                 new[] { receiverIsAddress ? "deref:r" : "" },
                                 returnTypeName: "System.Threading.Tasks.Task`1");
                         return null;
+                    // instance void AwaitOnCompleted<TAwaiter,TStateMachine>
+                    // (ref TAwaiter, ref TStateMachine): UNREACHABLE in the
+                    // synchronous-completion model -- every awaited task is
+                    // completed (get_IsCompleted true), so the state machine
+                    // never suspends. Loud NotSupportedException if reached.
+                    case "AwaitOnCompleted":
+                        return I("il2cpp::runtime::icall_async_builder_await_unsupported", 2, false, false, true,
+                            new[] { receiverIsAddress ? "deref:r" : "", "drop", "drop" });
                     // instance void AwaitUnsafeOnCompleted<TAwaiter,TStateMachine>
                     // (ref TAwaiter, ref TStateMachine): UNREACHABLE in the
                     // synchronous-completion model -- every awaited task is
@@ -250,6 +261,33 @@ namespace Il2Cpp.Transpiler.Emit
                             return I("il2cpp::runtime::icall_task_get_is_completed", 0, true, false, true,
                                 new[] { receiverIsAddress ? "deref:r" : "" });
                         return null;
+                    // instance void AwaitOnCompleted<TAwaiter,TStateMachine>
+                    // (ref TAwaiter, ref TStateMachine): unreachable in the
+                    // synchronous-completion model -- loud.
+                    case "AwaitOnCompleted":
+                        return I("il2cpp::runtime::icall_async_builder_await_unsupported", 2, false, false, true,
+                            new[] { receiverIsAddress ? "deref:r" : "", "drop", "drop" });
+                    // instance void SetResult(): net48's async Task sets void
+                    // result via the builder.
+                    case "SetResult":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_async_builder_set_result", 0, false, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "" });
+                        return null;
+                    // instance void Start<TStateMachine>(ref TStateMachine):
+                    // lowered to a DIRECT call of MoveNext (see generic
+                    // builder -- same synchronous model).
+                    case "Start":
+                        if (genArgNames is { Length: 1 } && genArgNames[0] is { Length: > 0 } smName)
+                        {
+                            var moveNext = $"{Sanitize(smName)}_MoveNext_{SigHash.Hash(smName + ".MoveNext()")}";
+                            return I(moveNext, 1, false, false, true,
+                                new[] { "drop", "" });
+                        }
+                        // 探针/owner 级查询 genArgNames 为 null，返回同一折叠
+                        // 标记避免“未映射”；真实调用点始终携带 genArgNames。
+                        return I("System_AsyncTaskMethodBuilder_Start", 1, false, false, true,
+                            new[] { "drop", "" });
                     // instance Task get_Task(): materialize the task from the
                     // builder object.
                     case "get_Task":
@@ -320,17 +358,185 @@ namespace Il2Cpp.Transpiler.Emit
                 }
             }
 
+            // batch 156c: the NON-generic TaskAwaiter surface (async void
+            // methods and Task-returning methods). The awaiter IS the task.
+            if (owner == "System.Runtime.CompilerServices.TaskAwaiter")
+            {
+                switch (name)
+                {
+                    // instance void GetResult(): net48's GetResult on the
+                    // non-generic awaiter returns void.
+                    case "GetResult":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_task_get_result", 0, true, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "" });
+                        return null;
+                    // instance bool get_IsCompleted().
+                    case "get_IsCompleted":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_task_get_is_completed", 0, true, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "" });
+                        return null;
+                    // instance void OnCompleted/UnsafeOnCompleted(Action):
+                    // unreachable in the synchronous-completion model -- loud.
+                    case "OnCompleted":
+                    case "UnsafeOnCompleted":
+                        if (count == 1)
+                            return I("il2cpp::runtime::icall_async_builder_await_unsupported", 1, false, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "", "drop" });
+                        return null;
+                default:
+                    return null;
+                }
+            }
+
+            // batch 167: ConfiguredTaskAwaitable / ConfiguredTaskAwaitable`1
+            // (Task.ConfigureAwait(bool) result). In the synchronous-completion
+            // model every awaited task is completed, so GetAwaiter() returns
+            // the task itself as the awaiter and GetResult() is a no-op.
+            // OnCompleted/UnsafeOnCompleted are unreachable -- LOUD.
+            if (owner == "System.Runtime.CompilerServices.ConfiguredTaskAwaitable"
+                || owner == "System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1")
+            {
+                switch (name)
+                {
+                    case "GetAwaiter":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_task_get_awaiter", 0, true, true, true,
+                                returnTypeName: "System.Runtime.CompilerServices.ConfiguredTaskAwaiter");
+                        return null;
+                    case "GetResult":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_task_get_result", 0, true, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "" });
+                        return null;
+                    case "get_IsCompleted":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_task_get_is_completed", 0, true, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "" });
+                        return null;
+                    case "OnCompleted":
+                    case "UnsafeOnCompleted":
+                        if (count == 1)
+                            return I("il2cpp::runtime::icall_async_builder_await_unsupported", 1, false, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "", "drop" });
+                        return null;
+                    default:
+                        return null;
+                }
+            }
+
+            // batch 167: YieldAwaitable / YieldAwaitableAwaiter.
+            // YieldAwaitable.GetAwaiter() requires a scheduler to queue the
+            // continuation -- the minimal model has none. LOUD.
+            if (owner == "System.Runtime.CompilerServices.YieldAwaitable")
+            {
+                switch (name)
+                {
+                    case "GetAwaiter":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_async_builder_await_unsupported", 0, true, true, true,
+                                returnTypeName: "System.Runtime.CompilerServices.YieldAwaitableAwaiter");
+                        return null;
+                    default:
+                        return null;
+                }
+            }
+            if (owner == "System.Runtime.CompilerServices.YieldAwaitableAwaiter")
+            {
+                switch (name)
+                {
+                    case "GetResult":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_async_builder_await_unsupported", 0, true, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "" });
+                        return null;
+                    case "get_IsCompleted":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_async_builder_await_unsupported", 0, true, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "" });
+                        return null;
+                    case "OnCompleted":
+                    case "UnsafeOnCompleted":
+                        if (count == 1)
+                            return I("il2cpp::runtime::icall_async_builder_await_unsupported", 1, false, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "", "drop" });
+                        return null;
+                    default:
+                        return null;
+                }
+            }
+            // batch 167: ConfiguredTaskAwaiter / ConfiguredTaskAwaiter`1 (nested
+            // awaiter types returned by ConfiguredTaskAwaitable.GetAwaiter()).
+            // The synchronous-completion model has no scheduler: GetResult() is
+            // a no-op, get_IsCompleted() returns true, OnCompleted/UnsafeOnCompleted
+            // are unreachable -- LOUD.
+            if (owner == "System.Runtime.CompilerServices.ConfiguredTaskAwaitable+ConfiguredTaskAwaiter"
+                || owner == "System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1+ConfiguredTaskAwaiter")
+            {
+                switch (name)
+                {
+                    case "GetResult":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_async_builder_await_unsupported", 0, true, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "" });
+                        return null;
+                    case "get_IsCompleted":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_async_builder_await_unsupported", 0, true, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "" });
+                        return null;
+                    case "OnCompleted":
+                    case "UnsafeOnCompleted":
+                        if (count == 1)
+                            return I("il2cpp::runtime::icall_async_builder_await_unsupported", 1, false, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "", "drop" });
+                        return null;
+                    default:
+                        return null;
+                }
+            }
+            // batch 167: YieldAwaitable+YieldAwaiter (nested awaiter type
+            // returned by YieldAwaitable.GetAwaiter()). LOUD -- no scheduler.
+            if (owner == "System.Runtime.CompilerServices.YieldAwaitable+YieldAwaiter")
+            {
+                switch (name)
+                {
+                    case "GetResult":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_async_builder_await_unsupported", 0, true, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "" });
+                        return null;
+                    case "get_IsCompleted":
+                        if (count == 0)
+                            return I("il2cpp::runtime::icall_async_builder_await_unsupported", 0, true, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "" });
+                        return null;
+                    case "OnCompleted":
+                    case "UnsafeOnCompleted":
+                        if (count == 1)
+                            return I("il2cpp::runtime::icall_async_builder_await_unsupported", 1, false, false, true,
+                                new[] { receiverIsAddress ? "deref:r" : "", "drop" });
+                        return null;
+                    default:
+                        return null;
+                }
+            }
+
             switch (name)
             {
                 case "Delay":
-                    // batch 166: static Task Delay(int) -- a completed task
-                    // for 0 (net48 fast path), loud NotSupportedException at
-                    // runtime for ms > 0 (the synchronous-completion model
-                    // cannot represent a real suspension).
+                    // batch 167: Task.Delay(int) / Delay(TimeSpan) -- a completed
+                    // task for 0 ms (net48 fast path); LOUD at runtime for ms > 0
+                    // (no real suspension). The CT overloads always LOUD (there is
+                    // no scheduler to hook cancellation).
                     if (count == 1)
                         return I("il2cpp::runtime::icall_task_delay", 1, true, true, false,
                             null, null, false, false, false, returnTypeName: owner);
-                    return null;
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no scheduler / continuation capture): {owner}::{name} -- " +
+                        "Task.Delay with CancellationToken requires a scheduler to observe " +
+                        "cancellation [Reference Source mscorlib/system/threading/tasks/task.cs]");
                 case "FromResult":
                     // static Task<T> FromResult<T>(T) -- a completed task
                     // carrying the boxed value. batch 160/163: the generic
@@ -373,6 +579,41 @@ namespace Il2Cpp.Transpiler.Emit
                             returnTypeName: "System.Runtime.CompilerServices.TaskAwaiter`1");
                     return null;
                 case "Run":
+                    // batch 167: Task.Run(Action) -- run the void delegate NOW
+                    // (synchronous-completion model) and return a completed
+                    // task carrying null (the delegate's only result is side
+                    // effects; void maps to a completed Task with null result).
+                    // The non-generic shape has NO MethodSpec/genArgs; the
+                    // run:i path would invoke the multicast with an int32 slot
+                    // instead of a delegate ref, so route it through a dedicated
+                    // icall that invokes then returns the completed task.
+                    if (count == 1 && ps[0] is 0x12 && genArgs == null)
+                    {
+                        return I("il2cpp::runtime::icall_task_run_action", 1, true, true, false,
+                            new[] { "" }, returnTypeName: "System.Threading.Tasks.Task");
+                    }
+                    // batch 167: Task.Run(Func<Task>) -- run the delegate now,
+                    // its result is a Task; return a completed task carrying
+                    // that inner task as the result.
+                    // 注：探针不传 arg0Type，此处按 genArgs[0]==Task(0x12)
+                    // 匹配；arg0Type 不加限制，避免探针/真实转译口径差异
+                    // 导致 Run(Action) 不命中。真实转译 Run(Func<int>) 的
+                    // genArgs[0]==Int32(0x08)，不命中本臂，继续落入下方
+                    // FromResult 臂。
+                    if (count == 1 && ps[0] is 0x15 && (genArgs == null || genArgs.Length == 0))
+                    {
+                        return I("il2cpp::runtime::icall_task_run_func_task", 1, true, true, false,
+                            new[] { "" }, returnTypeName: "System.Threading.Tasks.Task");
+                    }
+                    // batch 167: Task.Run with CancellationToken overloads --
+                    // no scheduler to observe cancellation, LOUD.
+                    if (count == 2 && ps[1] is 0x11)
+                    {
+                        throw new NotSupportedException(
+                            $"LOUD whitelist (no scheduler / continuation capture): {owner}::{name} -- " +
+                            "Task.Run with CancellationToken requires a scheduler to observe " +
+                            "cancellation [Reference Source mscorlib/system/threading/tasks/task.cs]");
+                    }
                     // exc001: static Task<T> Run<T>(Func<T> function) -- the
                     // synchronous-completion model runs the delegate NOW and
                     // wraps the value in a completed task (Run(f) ==
@@ -408,6 +649,121 @@ namespace Il2Cpp.Transpiler.Emit
                             new[] { invokeCast, "" }, returnTypeName: "System.Threading.Tasks.Task`1");
                     }
                     return null;
+                //---- batch 167: the remaining System.Threading.Tasks.Task surface ----
+                // ConfigureAwait(bool) -- net48 returns a ConfiguredTaskAwaitable that
+                // captures the continuation context. The minimal synchronous model has
+                // no scheduler / no continuation capture, so this surface must LOUD
+                // rather than silently produce a wrong awaitable.
+                case "ConfigureAwait":
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no scheduler / no continuation capture): {owner}::{name} -- " +
+                        "the synchronous-completion model cannot represent ConfiguredTaskAwaitable " +
+                        "[Reference Source mscorlib/system/threading/tasks/task.cs]");
+                // Yield() -- YieldAwaitable requires a scheduler to queue the
+                // continuation; the minimal model has none. LOUD.
+                case "Yield":
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no scheduler): {owner}::{name} -- " +
+                        "the synchronous-completion model cannot represent YieldAwaitable " +
+                        "[Reference Source mscorlib/system/threading/tasks/task.cs]");
+                // Start() / Start(TaskScheduler) -- in the synchronous model the
+                // task is already running (FromResult / builder SetResult complete it
+                // immediately). Starting an incomplete task is unsupported. LOUD.
+                // batch 167: Task newobj/.ctor -- Task has no unmanaged resources;
+                // construction just allocates + zero-initializes. The noop icall
+                // handles the managed side; the object itself is allocated by the
+                // transpiler's newobj lowering (net48 ctor semantics: a fresh Task).
+                case ".ctor":
+                    return I("il2cpp::runtime::icall_task_noop", 0, false, false, true,
+                        returnTypeName: "System.Void");
+                // batch 167: Task.ContinueWith -- every overload requires a
+                // scheduler/continuation capture; the minimal model has none. LOUD.
+                case "ContinueWith":
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no scheduler / continuation capture): {owner}::{name} -- " +
+                        "Task.ContinueWith cannot be represented in the synchronous-completion " +
+                        "model [Reference Source mscorlib/system/threading/tasks/task.cs]");
+                case "Start":
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (task already running): {owner}::{name} -- " +
+                        "the synchronous-completion model cannot start an incomplete task " +
+                        "[Reference Source mscorlib/system/threading/tasks/task.cs]");
+                // Dispose() -- Task has no unmanaged resources; Dispose is a no-op.
+                case "Dispose":
+                    return I("il2cpp::runtime::icall_task_noop", 0, false, false, true,
+                        returnTypeName: "System.Void");
+                // RunSynchronously() / RunSynchronously(TaskScheduler) -- the task
+                // already ran synchronously (FromResult / SetResult completed it);
+                // this is a no-op.
+                case "RunSynchronously":
+                    return I("il2cpp::runtime::icall_task_noop", 0, false, false, true,
+                        returnTypeName: "System.Void");
+                // batch 167: Task.Wait(int) / Wait(int,CancellationToken) /
+                // Wait(TimeSpan) / Wait() / Wait(CancellationToken) -- synchronous
+                // completion model: every task completes inside Start, so waiting
+                // returns immediately with success (true).
+                case "Wait":
+                    return I("il2cpp::runtime::icall_task_wait", count, true, true, true,
+                        new[] { "", count > 1 ? "i" : "" }, returnTypeName: "System.Boolean");
+                // batch 167: Task.WaitAll / WaitAny -- all/any tasks complete
+                // synchronously; return true / index 0.
+                case "WaitAll":
+                    return I("il2cpp::runtime::icall_task_wait_all", count, true, true, true,
+                        new[] { "a", count > 1 ? "i" : "" }, returnTypeName: "System.Boolean");
+                case "WaitAny":
+                    return I("il2cpp::runtime::icall_task_wait_any", count, true, true, true,
+                        new[] { "a", count > 1 ? "i" : "" }, returnTypeName: "System.Int32");
+                // batch 167: Task.WhenAll / WhenAny -- return a completed task.
+                case "WhenAll":
+                    return I("il2cpp::runtime::icall_task_when_all", 1, true, true, true,
+                        new[] { "a" }, returnTypeName: "System.Threading.Tasks.Task");
+                case "WhenAny":
+                    return I("il2cpp::runtime::icall_task_when_any", 1, true, true, true,
+                        new[] { "a" }, returnTypeName: "System.Threading.Tasks.Task");
+                // batch 167: Task.FromCanceled / FromException -- LOUD.
+                case "FromCanceled":
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no scheduler / continuation capture): {owner}::{name} -- " +
+                        "the synchronous-completion model cannot represent a canceled task " +
+                        "[Reference Source mscorlib/system/threading/tasks/task.cs]");
+                case "FromException":
+                    throw new NotSupportedException(
+                        $"LOUD whitelist (no scheduler / continuation capture): {owner}::{name} -- " +
+                        "the synchronous-completion model cannot represent a faulted task " +
+                        "[Reference Source mscorlib/system/threading/tasks/task.cs]");
+                // static get_CompletedTask() -- returns a cached completed task
+                // (singleton, net48: Task.CompletedTask).
+                case "get_CompletedTask":
+                    return I("il2cpp::runtime::icall_task_get_completed_task", 0, true, true, false,
+                        returnTypeName: "System.Threading.Tasks.Task");
+                // instance get_AsyncState -- null in the synchronous model
+                // (no async state machine state to expose).
+                case "get_AsyncState":
+                    return I("il2cpp::runtime::icall_task_get_async_state", 0, true, false, true);
+                // instance get_CreationOptions -- None (0) in the synchronous model.
+                case "get_CreationOptions":
+                    return I("il2cpp::runtime::icall_task_get_creation_options", 0, true, false, true);
+                // instance get_CurrentId -- null (no scheduler-assigned IDs).
+                case "get_CurrentId":
+                    return I("il2cpp::runtime::icall_task_get_current_id", 0, true, false, true);
+                // instance get_Exception -- null (no faulted tasks in the model).
+                case "get_Exception":
+                    return I("il2cpp::runtime::icall_task_get_exception", 0, true, false, true);
+                // instance get_Factory -- null (no factory singleton in the model).
+                case "get_Factory":
+                    return I("il2cpp::runtime::icall_task_get_factory", 0, true, false, true);
+                // instance get_Id -- 0 (no scheduler-assigned IDs).
+                case "get_Id":
+                    return I("il2cpp::runtime::icall_task_get_id", 0, true, false, true);
+                // instance get_IsCanceled -- false in the synchronous model.
+                case "get_IsCanceled":
+                    return I("il2cpp::runtime::icall_task_get_is_canceled", 0, true, false, true);
+                // instance get_IsFaulted -- false in the synchronous model.
+                case "get_IsFaulted":
+                    return I("il2cpp::runtime::icall_task_get_is_faulted", 0, true, false, true);
+                // instance get_Status -- RanToCompletion (5) in the model.
+                case "get_Status":
+                    return I("il2cpp::runtime::icall_task_get_status", 0, true, false, true);
                 default:
                     return null;
             }

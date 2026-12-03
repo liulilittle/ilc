@@ -31,6 +31,31 @@ public static partial class MethodRefResolver
                 }
                 if (name == "Parse" && ps.Length == 1)
                     return I("il2cpp::runtime::icall_string_parse_int", 1, true, false, false, new[] { "s" });
+                // numparse (轮 100): the NumberStyles / IFormatProvider overloads
+                // (net48 grammar: null -> ArgumentNullException, malformed ->
+                // FormatException, out of range -> OverflowException; the
+                // provider-only form defaults to NumberStyles.Integer).
+                // pc is the IL arity; the provider slot is injected via
+                // argOrder (the runtime has no provider object model for
+                // integers -- net48 reads the CURRENT culture).
+                if (name == "Parse" && ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x11)
+                    return I("il2cpp::runtime::icall_string_parse_int32_styles", 2, true, false, false,
+                        new[] { "s", "i", "drop" }, "i", argOrder: new[] { 0, 1, -1 });
+                if (name == "Parse" && ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x12)
+                    return I("il2cpp::runtime::icall_string_parse_int32_provider", 2, true, false, false,
+                        new[] { "s", "drop" }, "i");
+                if (name == "Parse" && ps.Length == 3 && ps[0] == 0x0E && ps[1] == 0x11 && ps[2] == 0x12)
+                    return I("il2cpp::runtime::icall_string_parse_int32_styles", 3, true, false, false,
+                        new[] { "s", "i", "drop" }, "i");
+                // GetTypeCode() -- TypeCode.Int32 == 9 (constant).
+                if (name == "GetTypeCode")
+                {
+                    if (System.Environment.GetEnvironmentVariable("ILC_DIAG_TC") == "1")
+                        System.Console.Error.WriteLine("DIAG-TC owner=" + owner + " ps=" + ps.Length);
+                    if (ps.Length == 0)
+                        return I("il2cpp::runtime::icall_type_code_of_kind", 0, true, false, false,
+                            new[] { "" }, "i", appendLiterals: new[] { "4" });
+                }
                 // M7 ref/out wiring: TryParse(string, out int32) -- the BYREF
                 // element byte (ReadParamByte consumes the 0x10 marker) is the
                 // int32 slot (0x08); the ldloca address passes through with
@@ -45,6 +70,13 @@ public static partial class MethodRefResolver
                 // slot; the "" passthrough is the exact ABI.
                 if (name == "TryParse" && ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x08)
                     return I("il2cpp::runtime::icall_try_parse_int32", 2, true, false, false, new[] { "", "addr:i" });
+                // TryParse(string, NumberStyles, IFormatProvider, out int32):
+                // 4 IL args; the provider rides slot 2 (dropped -- no provider
+                // model), the out address is slot 3.
+                if (name == "TryParse" && ps.Length == 4 && ps[0] == 0x0E && ps[1] == 0x11
+                    && ps[2] == 0x12 && ps[3] == 0x08)
+                    return I("il2cpp::runtime::icall_try_parse_int32_styles", 4, true, false, false,
+                        new[] { "", "i", "drop", "addr:i" });
                 if (name == "GetHashCode" && ps.Length == 0)
                     return I("il2cpp::runtime::icall_int32_get_hash_code", 0, true, false, true,
                         new[] { receiverIsAddress ? "deref:i" : "unbox:i" });
@@ -81,8 +113,21 @@ public static partial class MethodRefResolver
                 }
                 if (name == "Parse" && ps.Length == 1)
                     return I("il2cpp::runtime::icall_string_parse_long", 1, true, false, false, new[] { "s" }, "l");
+                if (name == "Parse" && ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x11)
+                    return I("il2cpp::runtime::icall_string_parse_int64_styles", 2, true, false, false,
+                        new[] { "s", "i", "drop" }, "l", argOrder: new[] { 0, 1, -1 });
+                if (name == "Parse" && ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x12)
+                    return I("il2cpp::runtime::icall_string_parse_int64_provider", 2, true, false, false,
+                        new[] { "s", "drop" }, "l");
+                if (name == "Parse" && ps.Length == 3 && ps[0] == 0x0E && ps[1] == 0x11 && ps[2] == 0x12)
+                    return I("il2cpp::runtime::icall_string_parse_int64_styles", 3, true, false, false,
+                        new[] { "s", "i", "drop" }, "l");
                 if (name == "TryParse" && ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x0A)
                     return I("il2cpp::runtime::icall_try_parse_int64", 2, true, false, false, new[] { "", "addr:l" });
+                if (name == "TryParse" && ps.Length == 4 && ps[0] == 0x0E && ps[1] == 0x11
+                    && ps[2] == 0x12 && ps[3] == 0x0A)
+                    return I("il2cpp::runtime::icall_try_parse_int64_styles", 4, true, false, false,
+                        new[] { "", "i", "drop", "addr:l" });
                 if (name == "GetHashCode" && ps.Length == 0)
                     return I("il2cpp::runtime::icall_int64_get_hash_code", 0, true, false, true,
                         new[] { receiverIsAddress ? "deref:l" : "unbox:l" });
@@ -110,8 +155,6 @@ public static partial class MethodRefResolver
                 // int32_t 1/0), so the address cast is "addr:i".
                 if (name == "TryParse" && ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x02)
                     return I("il2cpp::runtime::icall_try_parse_bool", 2, true, false, false, new[] { "", "addr:i" });
-                // bool.Parse(string): the strict parser (null -> ANE, unlike
-                // Convert.ToBoolean's null -> false).
                 if (name == "Parse" && ps.Length == 1 && ps[0] == 0x0E)
                     return I("il2cpp::runtime::icall_bool_parse", 1, true, false, false, new[] { "s" });
                 if (name == "GetHashCode" && ps.Length == 0)
@@ -161,6 +204,33 @@ public static partial class MethodRefResolver
                     };
                 return null;
             case "System.Double":
+                // numparse (轮 100): the six ordering operators. The value rides
+                // the double slot (0x0D). NaN semantics come from the IEEE
+                // comparisons themselves (== false, != true, all ordering false).
+                if (ps.Length == 2 && ps[0] == 0x0D && ps[1] == 0x0D)
+                {
+                    switch (name)
+                    {
+                        case "op_Equality":
+                            return I("il2cpp::runtime::il2cpp_double_op_equality", 2, true, false, false,
+                                new[] { "d", "d" });
+                        case "op_Inequality":
+                            return I("il2cpp::runtime::il2cpp_double_op_inequality", 2, true, false, false,
+                                new[] { "d", "d" });
+                        case "op_LessThan":
+                            return I("il2cpp::runtime::il2cpp_double_op_less_than", 2, true, false, false,
+                                new[] { "d", "d" });
+                        case "op_GreaterThan":
+                            return I("il2cpp::runtime::il2cpp_double_op_greater_than", 2, true, false, false,
+                                new[] { "d", "d" });
+                        case "op_LessThanOrEqual":
+                            return I("il2cpp::runtime::il2cpp_double_op_less_than_or_equal", 2, true, false, false,
+                                new[] { "d", "d" });
+                        case "op_GreaterThanOrEqual":
+                            return I("il2cpp::runtime::il2cpp_double_op_greater_than_or_equal", 2, true, false, false,
+                                new[] { "d", "d" });
+                    }
+                }
                 if (name == "ToString")
                 {
                     if (ps.Length == 0)
@@ -191,6 +261,28 @@ public static partial class MethodRefResolver
                     };
                 return null;
             case "System.Single":
+                if (ps.Length == 2 && ps[0] == 0x0C && ps[1] == 0x0C)
+                    switch (name)
+                    {
+                        case "op_Equality":
+                            return I("il2cpp::runtime::il2cpp_single_op_equality", 2, true, false, false,
+                                new[] { "d", "d" });
+                        case "op_Inequality":
+                            return I("il2cpp::runtime::il2cpp_single_op_inequality", 2, true, false, false,
+                                new[] { "d", "d" });
+                        case "op_LessThan":
+                            return I("il2cpp::runtime::il2cpp_single_op_less_than", 2, true, false, false,
+                                new[] { "d", "d" });
+                        case "op_GreaterThan":
+                            return I("il2cpp::runtime::il2cpp_single_op_greater_than", 2, true, false, false,
+                                new[] { "d", "d" });
+                        case "op_LessThanOrEqual":
+                            return I("il2cpp::runtime::il2cpp_single_op_less_than_or_equal", 2, true, false, false,
+                                new[] { "d", "d" });
+                        case "op_GreaterThanOrEqual":
+                            return I("il2cpp::runtime::il2cpp_single_op_greater_than_or_equal", 2, true, false, false,
+                                new[] { "d", "d" });
+                    }
                 // float values live in double slots; Single.ToString formats like
                 // double (the runtime prints double semantics).
                 if (name == "ToString" && ps.Length == 0)
@@ -265,8 +357,7 @@ public static partial class MethodRefResolver
                     };
                 return null;
             case "System.SByte":
-                // P0-narrow (2026-10-22): SByte.ToString() had NO wiring here
-                // (only Byte did), so the call fell through to the
+                // numparse (轮 100): TypeCode constant for this primitive.
                 // generated-name path and emitted a call to a nonexistent
                 // System_SByte_ToString_<hash> symbol -- a SILENT transpile
                 // success followed by a C++ compile failure. SByte formats
@@ -298,8 +389,7 @@ public static partial class MethodRefResolver
                     };
                 return null;
             case "System.Int16":
-                // P0-narrow (2026-10-22): Int16.ToString() had NO wiring here
-                // (only Byte did) -- see the SByte arm above. The ADDRESS form
+                // numparse (轮 100): TypeCode constant for this primitive.
                 // reads the NATIVE SIGNED 2-byte cell (deref:i2 -- the short[]
                 // ldelema cell; deref:i would over-read neighbour bytes and an
                 // unsigned read would print 65531 for -5).
@@ -325,8 +415,7 @@ public static partial class MethodRefResolver
                     };
                 return null;
             case "System.UInt16":
-                // P0-narrow (2026-10-22): UInt16.ToString() had NO wiring here
-                // (only Byte did) -- see the SByte arm above. The ADDRESS form
+                // numparse (轮 100): TypeCode constant for this primitive.
                 // reads the NATIVE UNSIGNED 2-byte cell (deref:u2 -- the
                 // ushort[] ldelema cell); the full 0..65535 range must not be
                 // sign-extended, so deref:i2 would print -1 for 65535.
@@ -352,8 +441,7 @@ public static partial class MethodRefResolver
                     };
                 return null;
             case "System.UInt32":
-                // Decimal-domain C44 (decgap): UInt32.ToString() -- the value
-                // lives in an int32 slot (or a boxed int32 payload); the bit
+                // numparse (轮 100): TypeCode constant for this primitive.
                 // pattern passes to the uint32 icall (implicit conversion is
                 // modulo, bit-identical), so 0xFFFFFFFF prints "4294967295",
                 // never the signed -1 (values >= 2^31 would sign-extend
@@ -380,8 +468,7 @@ public static partial class MethodRefResolver
                     };
                 return null;
             case "System.UInt64":
-                // Decimal-domain C44 (decgap): UInt64.ToString() -- the value
-                // lives in an int64 slot (or a boxed int64 payload); the full
+                // numparse (轮 100): TypeCode constant for this primitive.
                 // range (>= INT64_MAX) needs the unsigned icall's digit loop.
                 if (name == "ToString" && ps.Length == 0)
                     return I("il2cpp::runtime::icall_uint64_to_string", 0, true, true, true,
@@ -523,6 +610,41 @@ public static partial class MethodRefResolver
                 });
         }
         return null;
+    }
+
+    // 轮 213: System.ValueType::ToString() -- a value type that does NOT override
+    // the member prints its TYPE FULL NAME (net48 ValueType.ToString ->
+    // this.GetType().ToString()); a struct WITH an override prints that
+    // override's text. The runtime helper il2cpp_user_struct_to_string resolves
+    // the reflected override through <T>_class's vtable and falls back to the
+    // type name -- the same helper the tuple-element path uses
+    // (ValueTupleSupport.cs UserStruct). Only a TOP-LEVEL TypeDef has a class
+    // descriptor + field model; an untracked receiver (a BCL struct, which
+    // overrides ToString, or a nested type) cannot be named -> LOUD.
+    private static ResolvedMethod? TryMapValueTypeToString(MetadataReader md, string owner,
+        string name, string? receiverType, bool receiverIsAddress)
+    {
+        // The M3 model emits NO runtime descriptor for a value type (a struct is
+        // a plain C++ value), so an untracked / non-TypeDef receiver cannot be
+        // named -- LOUD rather than a fabricated symbol.
+        if (receiverType == null)
+            throw new NotSupportedException(
+                "LOUD whitelist (no runtime descriptor/model): System.ValueType::ToString with an UNTRACKED receiver -- " +
+                "the runtime needs the concrete value-type descriptor (<T>_class) to resolve the reflected override / fall " +
+                "back to the type name [Reference Source: net48 mscorlib System.ValueType.ToString]");
+        foreach (var tdh in md.TypeDefinitions)
+        {
+            if (md.GetFullName(tdh) != receiverType) continue;
+            var cpp = TypeEmitter.Sanitize(md.GetFullName(tdh));
+            return I("il2cpp::runtime::il2cpp_user_struct_to_string", 0, true, true, true,
+                new[] { "" },
+                returnTypeName: "System.String",
+                appendLiterals: new[] { $"&{cpp}_class" });
+        }
+        throw new NotSupportedException(
+            $"LOUD whitelist (no runtime descriptor/model): System.ValueType::ToString for receiver type {receiverType}: no " +
+            "TypeDef found -- only a top-level translated user struct has the class descriptor the helper dispatches on " +
+            "[Reference Source: net48 mscorlib System.ValueType.ToString]");
     }
 
     // The receiver type's FIRST INSTANCE field kind

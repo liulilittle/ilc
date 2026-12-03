@@ -378,6 +378,9 @@ public static partial class MethodRefResolver
                         if (count == 1 && ps[0] == 0x08)
                             return I("il2cpp::runtime::icall_rwl_acquire_reader", 1, false, false, true,
                                 new[] { "", "i" });
+                        if (count == 1 && ps[0] == 0x11)
+                            return I("il2cpp::runtime::icall_rwl_acquire_reader_ts", 1, false, false, true,
+                                new[] { "", "ts_ticks" });
                         return null;
                     case "ReleaseReaderLock":
                         if (count == 0)
@@ -387,6 +390,9 @@ public static partial class MethodRefResolver
                         if (count == 1 && ps[0] == 0x08)
                             return I("il2cpp::runtime::icall_rwl_acquire_writer", 1, false, false, true,
                                 new[] { "", "i" });
+                        if (count == 1 && ps[0] == 0x11)
+                            return I("il2cpp::runtime::icall_rwl_acquire_writer_ts", 1, false, false, true,
+                                new[] { "", "ts_ticks" });
                         return null;
                     case "ReleaseWriterLock":
                         if (count == 0)

@@ -28,6 +28,10 @@ namespace Il2Cpp.Transpiler.Emit;
 // `ldloca V; ldc.i4.5; call instance void Nullable`1<int32>::.ctor(!0)` for
 // `int? nv = 5;`, so the newobj->box fold in StackFold.EmitNewObj never sees
 // it. The receiver is the ldloca ADDRESS of the Il2CppObject* slot.
+//
+// NEW (轮 139): op_Implicit(int) -> Nullable<T> boxes the int32 payload
+// through System_Int32_class; op_Explicit(Nullable<T>) -> int unboxes it,
+// throwing InvalidOperationException on the empty path (net48 contract).
 //------------------------------------------------------------------------------
 public static partial class MethodRefResolver
 {
@@ -121,6 +125,44 @@ public static partial class MethodRefResolver
         }
     }
 
+    // 轮 213: System.Nullable (the non-generic static utility class, net48
+    // Nullable.cs:77). Compare<T>/Equals<T> operate on the SAME boxed-object
+    // representation as the instance members above; GetUnderlyingType(Type)
+    // resolves the folded typeof NAME string through the Enum domain's
+    // by_type_name helper (the same ABI MethodMap.Enum.cs uses).
+    private static ResolvedMethod? TryMapNullableStatic(string owner, string name, byte[] ps, int count,
+        byte[]? genArgs, string? receiverType, string? arg0Type)
+    {
+        switch (name)
+        {
+            case "Compare":
+                // static int Compare<T>(T? n1, T? n2): both params are the open
+                // generic instantiation of Nullable`1 over MVAR -- RawSignature
+                // decodes GENERICINST(0x15) recursively to the marker byte 0x15.
+                if (count == 2 && ps.Length == 2 && ps[0] == 0x15 && ps[1] == 0x15)
+                    return I("il2cpp::runtime::il2cpp_nullable_compare", 2, true, false, false);
+                return null;
+            case "Equals":
+                if (count == 2 && ps.Length == 2 && ps[0] == 0x15 && ps[1] == 0x15)
+                    return I("il2cpp::runtime::il2cpp_nullable_equals", 2, true, false, false);
+                return null;
+            case "GetUnderlyingType":
+                // static Type GetUnderlyingType(Type nullableType): the argument is
+                // a Type VALUE, which the simplified model carries as its full
+                // name string; the result is tracked as System.String (a Type
+                // value), so the caller's follow-up .Name / comparison folds
+                // resolve on the string identity.
+                if (count == 1 && ps.Length == 1 && ps[0] == 0x12)
+                    return I("il2cpp::runtime::il2cpp_enum_get_underlying_type_by_type_name", 1, true, true, false,
+                        new[] { "" }, returnTypeName: "System.String");
+                return null;
+            default:
+                return null;
+        }
+    }
+
+    // owner/name-based dispatch (byte[] signature path): every Nullable`1<T>
+    // member here is an INSTANCE member except the two static operators below.
     private static ResolvedMethod? TryMapNullable(string owner, string name, byte[] ps, int count, byte[]? genArgs,
         string? receiverType, bool receiverIsAddress, string? arg0Type, string? arg1Type)
     {
@@ -167,6 +209,21 @@ public static partial class MethodRefResolver
             case "GetHashCode":
                 if (count == 0)
                     return I("il2cpp::runtime::il2cpp_nullable_get_hash_code", 0, true, false, true);
+                break;
+            // op_Implicit(T) -> Nullable<T>: the parameter is the open generic
+            // parameter itself (MVAR 0x13 at definition level). Boxes the payload.
+            // Static operator declared on Nullable`1<T>.
+            case "op_Implicit":
+                if (ps.Length == 1 && ps[0] == 0x13)
+                    return I("il2cpp::runtime::icall_nullable_box_mvar", 1,
+                        true, false, false, null);
+                break;
+            // op_Explicit(Nullable<T>) -> T: the parameter is the boxed nullable
+            // (GENERICINST 0x15), unboxed back to the underlying MVAR value.
+            case "op_Explicit":
+                if (ps.Length == 1 && ps[0] == 0x15)
+                    return I("il2cpp::runtime::icall_nullable_unbox_mvar", 1,
+                        true, false, false, null);
                 break;
             default:
                 break;

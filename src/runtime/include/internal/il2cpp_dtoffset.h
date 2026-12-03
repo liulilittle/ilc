@@ -71,6 +71,27 @@ void icall_dtoffset_ctor_ymd(Il2CppDateTimeOffset* out, int32_t year,
                              int32_t minute, int32_t second,
                              Il2CppTimeSpan offset);
 
+// DateTimeOffset(int year, ..., int millisecond, TimeSpan offset): the
+// component ctor with the millisecond field (net48 datetimeoffset.cs:306).
+// Builds the LOCAL DateTime from the components (validated like the DateTime
+// ctor) then applies the offset (same whole-minutes/range rule).
+// Result-slot-first shape.
+void icall_dtoffset_ctor_ticks(Il2CppDateTimeOffset* out, int32_t year,
+                               int32_t month, int32_t day, int32_t hour,
+                               int32_t minute, int32_t second,
+                               int32_t millisecond, Il2CppTimeSpan offset);
+
+// DateTimeOffset(DateTime dateTime): Kind=Utc -> offset zero; otherwise the
+// host local offset (net48 datetimeoffset.cs:178). Result-slot-first shape.
+void icall_dtoffset_ctor_datetime(Il2CppDateTimeOffset* out,
+                                  Il2CppDateTime dateTime);
+
+// DateTimeOffset(long ticks, TimeSpan offset): 'ticks' is the UTC instant
+// directly (no local conversion -- net48 datetimeoffset.cs:267). Same offset
+// validation as the other ctors. Result-slot-first shape.
+void icall_dtoffset_ctor_ticks_offset(Il2CppDateTimeOffset* out, int64_t ticks,
+                                      Il2CppTimeSpan offset);
+
 // DateTimeOffset.UtcNow (offset zero; the UTC instant).
 Il2CppDateTimeOffset icall_dtoffset_utc_now();
 

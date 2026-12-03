@@ -37,6 +37,12 @@ public static partial class MethodRefResolver
             // directly (the runtime ctor now takes intptr_t, so both widths
             // route to the same icall).
             case ".ctor":
+                // 轮 212: IntPtr(void* pointer) -- the raw address IS the
+                // carrier (identity reinterpretation; UIntPtr.cs has the same
+                // arm since 轮204). RawSignature decodes PTR as ps[0]==0x01.
+                if (ps.Length == 1 && ps[0] == 0x01)
+                    return I("il2cpp::runtime::il2cpp_intptr_ctor", 1, true, false, true,
+                        new[] { "vp" }, "ptr", resultIsReceiver: true);
                 if (ps.Length != 1 || (ps[0] != 0x08 && ps[0] != 0x0A)) return null;
                 // G7: `IntPtr p = new IntPtr(x);` compiles to
                 // `ldloca p; <value>; call .ctor` -- an INSTANCE call on the
@@ -179,6 +185,14 @@ public static partial class MethodRefResolver
                 // checked; same helper as ToInt32).
                 if (ps.Length == 1 && ret == 0x08 && IsIntPtrByte(ps[0]))
                     return I("il2cpp::runtime::il2cpp_intptr_to_int32", 1, true, false, false);
+                // 轮 212: (void*)intPtr -- the identity reinterpretation of the
+                // same bits (UIntPtr.cs: ret==0x0F arm). RawSignature decodes
+                // BOTH the PTR return and the IntPtr parameter as 0x01, so the
+                // same [0x01] ps shape serves `(IntPtr)voidPtr` (ret=0x18) and
+                // `(void*)intPtr` (ret=0x0F); only the RESULT CARRIER differs.
+                if (ps.Length == 1 && ret == 0x0F && ps[0] is 0x01 or 0x18)
+                    return I("il2cpp::runtime::il2cpp_intptr_to_pointer", 1, true, true, false,
+                        null, "p");
                 return null;
             default: return null;
         }

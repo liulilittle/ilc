@@ -98,8 +98,10 @@ public static partial class MethodRefResolver
                             return I("il2cpp::il2cpp_resource_manager_get_stream_culture", 2, true, true, true,
                                 new[] { "", "", "" }, returnTypeName: "System.IO.Stream");
                         return null;
-                    default:
-                        return null;
+                    default: throw new NotSupportedException(
+                        $"LOUD whitelist (no ResourceManager member surface): ResourceManager::{name} -- " +
+                        "the AOT synchronous-completion model has no ResourceManager icalls beyond .ctor/GetString/GetObject/GetStream " +
+                        "[Reference Source mscorlib/system/resources/resourcemanager.cs]");
                 }
             case "System.Globalization.CultureInfo":
                 // new CultureInfo(name): handle-gap -- the CultureInfo object IS

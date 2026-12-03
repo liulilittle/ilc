@@ -161,6 +161,13 @@ public static partial class MethodRefResolver
                     return I("il2cpp::runtime::icall_runtime_helpers_prepare_method", 3, false, false, false,
                         new[] { "", "drop", "drop" });
                 return null;
+            // 轮 225 续：_PrepareMethod 是内部 JIT-预编译提示（net48
+            // RuntimeHelpers._PrepareMethod(RuntimeMethodHandle)）。AOT 镜像
+            // 已预编译所有方法，本行为无操作，与 PrepareMethod 同一运行时
+            // 入口（句柄槽位丢弃），保持与现有 PrepareMethod 臂一致。
+            case "_PrepareMethod":
+                return I("il2cpp::runtime::icall_runtime_helpers_prepare_method", 1, false, false, false,
+                    new[] { "" });
             case "AllocateTypeAssociatedMemory":
                 // The PUBLIC net8 member takes a System.Type (a class
                 // reference); the private QCall twin takes a QCallTypeHandle
@@ -215,6 +222,19 @@ public static partial class MethodRefResolver
                 // ArgumentException) instead of rejecting the program.
                 return I("il2cpp::runtime::icall_runtime_helpers_initialize_array", 2, false, false, false,
                     new[] { "", "" });
+            // 轮 213: the CER region hints + the string payload offset. Both
+            // Prepare* members are native-preparer hints (a constrained region
+            // guarantees its catch runs to completion); an AOT image emits
+            // synchronous frames and has no preparer, so they are no-ops.
+            case "PrepareConstrainedRegions":
+                return I("il2cpp::runtime::icall_runtime_helpers_prepare_constrained_regions", 0, false, false, false);
+            case "PrepareConstrainedRegionsNoOP":
+                return I("il2cpp::runtime::icall_runtime_helpers_prepare_constrained_regions_noop", 0, false, false, false);
+            case "get_OffsetToStringData":
+                // The byte offset of the UTF-16 payload inside System.String
+                // (net48 12 on x64 / 8 on x86). The runtime computes it from
+                // THIS Il2CppString layout rather than a baked host number.
+                return I("il2cpp::runtime::icall_runtime_helpers_get_offset_to_string_data", 0, true, false, false);
             default:
                 return null;
         }

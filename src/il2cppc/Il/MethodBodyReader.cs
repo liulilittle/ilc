@@ -444,8 +444,20 @@ public static class MethodBodyReader
         // keeps the legacy "i" (a ref local is a managed byref slot).
         if (b == 0x0F)
         {
-            LocalTypeKind(md, ref sig, name);
-            return "ptr";
+            // A `void*` local (fnptr.cs) must be a REAL void* slot ("p" ->
+            // the emitter declares void*), not the intptr_t "ptr" carrier:
+            // `(void*)fnptr` and `vp == (void*)q` are pointer-pointer
+            // operations that fail to compile when vp is intptr_t. csc
+            // encodes `void*` as PTR -> native-int (0x0F 0x18 / 0x19) or
+            // PTR -> void (0x0F 0x01); only those two element forms are the
+            // untyped void* slot. Typed pointers (int* = 0x0F 0x08, etc.)
+            // keep the intptr_t "ptr" carrier (their field-load emission
+            // casts at the use site).
+            var save = sig.Offset;
+            var elemTag = sig.ReadByte();
+            sig.Offset = save;
+            var elemKind = LocalTypeKind(md, ref sig, name);
+            return elemTag is 0x01 or 0x18 or 0x19 ? "p" : "ptr";
         }
         if (b == 0x10)
         {

@@ -40,7 +40,68 @@ public static partial class MethodRefResolver
                     case "ReadAllBytes": return I("il2cpp::runtime::icall_file_read_all_bytes", 1, true, true, false, returnTypeName: "System.Byte[]");
                     case "WriteAllBytes": return I("il2cpp::runtime::icall_file_write_all_bytes", 2, false, false, false, new[] { "", "a" });
                     case "WriteAllLines": return I("il2cpp::runtime::icall_file_write_all_lines", 2, false, false, false);
+                    case "AppendAllLines":
+                        // AppendAllLines(string, IEnumerable<string>):
+                        //   count==2, ps[0]=string(0x0E), ps[1]=IEnumerable<string>(CLASS 0x12)
+                        // AppendAllLines(string, IEnumerable<string>, Encoding):
+                        //   count==3, trailing Encoding dropped (UTF-8 only).
+                        if (count == 2)
+                            return I("il2cpp::runtime::icall_file_append_all_lines", 2, false, false, false,
+                                new[] { "", "a" });
+                        if (count == 3)
+                            return I("il2cpp::runtime::icall_file_append_all_lines", 2, false, false, false,
+                                new[] { "", "a" }, appendLiterals: new[] { "drop" });
+                        throw new NotSupportedException(
+                            $"LOUD whitelist (net48 has no such overload): File.AppendAllLines with {count} " +
+                            "param(s) -- net48 has (string, IEnumerable<string>) and " +
+                            "(string, IEnumerable<string>, Encoding) [Reference Source file.cs]");
+                    case "Decrypt":
+                        // File.Decrypt(path): no-op in this runtime -- no EFS/ACL
+                        // model. Returns status 0 (silent success) for non-null path.
+                        if (count == 1 && ps.Length == 1 && ps[0] == 0x0E)
+                            return I("il2cpp::runtime::icall_file_decrypt", 1, true, false, false);
+                        throw new NotSupportedException(
+                            $"LOUD whitelist (net48 has no such overload): File.Decrypt with {count} " +
+                            "param(s) -- net48 has (string) [Reference Source file.cs]");
+                    case "Encrypt":
+                        // File.Encrypt(path): no-op in this runtime -- no EFS/ACL
+                        // model. Returns status 0 (silent success) for non-null path.
+                        if (count == 1 && ps.Length == 1 && ps[0] == 0x0E)
+                            return I("il2cpp::runtime::icall_file_encrypt", 1, true, false, false);
+                        throw new NotSupportedException(
+                            $"LOUD whitelist (net48 has no such overload): File.Encrypt with {count} " +
+                            "param(s) -- net48 has (string) [Reference Source file.cs]");
                     case "ReadAllLines": return I("il2cpp::runtime::icall_file_read_all_lines", 1, true, true, false);
+                    case "ReadLines":
+                        // File.ReadLines(path) / ReadLines(path, Encoding):
+                        // this runtime models it as ReadAllLines (full string[]
+                        // snapshot); Encoding arg dropped (UTF-8 only).
+                        if (count == 1)
+                            return I("il2cpp::runtime::icall_file_read_lines", 1, true, true, false);
+                        if (count == 2)
+                            return I("il2cpp::runtime::icall_file_read_lines", 1, true, true, false,
+                                appendLiterals: new[] { "drop" });
+                        throw new NotSupportedException(
+                            $"LOUD whitelist (net48 has no such overload): File.ReadLines with {count} " +
+                            "param(s) -- net48 has (string) and (string, Encoding) [Reference Source file.cs]");
+                    case "GetAccessControl":
+                        // File.GetAccessControl(path) / GetAccessControl(path,
+                        // AccessControlSections): no ACL model in this runtime.
+                        // Cannot construct System.Security.AccessControl.FileSecurity
+                        // or return file security info; LOUD per MethodMap.StreamIO.cs
+                        // (FileStream.GetAccessControl/SetAccessControl).
+                        throw new NotSupportedException(
+                            $"LOUD whitelist (no ACL model): File.GetAccessControl with {count} " +
+                            "param(s) -- the runtime has no System.Security.AccessControl.FileSecurity " +
+                            "model [Reference Source file.cs]");
+                    case "SetAccessControl":
+                        // File.SetAccessControl(path, FileSecurity): no ACL model
+                        // in this runtime. Cannot apply FileSecurity to a path;
+                        // LOUD per MethodMap.StreamIO.cs.
+                        throw new NotSupportedException(
+                            $"LOUD whitelist (no ACL model): File.SetAccessControl -- " +
+                            "the runtime has no System.Security.AccessControl.FileSecurity " +
+                            "model [Reference Source file.cs]");
                     // M7 io3 (2026-08-08): the File full-API gap closures
                     // (io.cpp: icall_file_copy / icall_file_copy_overwrite /
                     // icall_file_move / icall_file_get_attributes /
@@ -79,6 +140,113 @@ public static partial class MethodRefResolver
                         // DateTime result -- "dt" result kind (the emitter's
                         // value-type temp carrier, DateTime precedent).
                         return I("il2cpp::runtime::icall_file_get_last_write_time", 1, true, false, false, null, "dt");
+                    case "GetLastWriteTimeUtc":
+                        return I("il2cpp::runtime::icall_file_get_last_write_time_utc", 1, true, false, false, null, "dt");
+                    // 轮 105: the other two FILETIME slots in both flavours.
+                    // Same icall family, same "dt" carrier.
+                    case "GetCreationTime":
+                        return I("il2cpp::runtime::icall_file_get_creation_time", 1, true, false, false, null, "dt");
+                    case "GetCreationTimeUtc":
+                        return I("il2cpp::runtime::icall_file_get_creation_time_utc", 1, true, false, false, null, "dt");
+                    case "GetLastAccessTime":
+                        return I("il2cpp::runtime::icall_file_get_last_access_time", 1, true, false, false, null, "dt");
+                    case "GetLastAccessTimeUtc":
+                        return I("il2cpp::runtime::icall_file_get_last_access_time_utc", 1, true, false, false, null, "dt");
+                    // 轮 105: the setters (void return -- the status int the
+                    // .NET methods discard is dropped, ReturnsValue false).
+                    case "SetCreationTime":
+                        return I("il2cpp::runtime::icall_file_set_creation_time", 2, false, false, false, new[] { "", "dt" });
+                    case "SetCreationTimeUtc":
+                        return I("il2cpp::runtime::icall_file_set_creation_time_utc", 2, false, false, false, new[] { "", "dt" });
+                    case "SetLastAccessTime":
+                        return I("il2cpp::runtime::icall_file_set_last_access_time", 2, false, false, false, new[] { "", "dt" });
+                    case "SetLastAccessTimeUtc":
+                        return I("il2cpp::runtime::icall_file_set_last_access_time_utc", 2, false, false, false, new[] { "", "dt" });
+                    case "SetLastWriteTime":
+                        return I("il2cpp::runtime::icall_file_set_last_write_time", 2, false, false, false, new[] { "", "dt" });
+                    case "SetLastWriteTimeUtc":
+                        return I("il2cpp::runtime::icall_file_set_last_write_time_utc", 2, false, false, false, new[] { "", "dt" });
+                    // 轮 106: the nine File factory members. net48's bodies are
+                    // pure forwards to a FileStream / StreamReader /
+                    // StreamWriter ctor (file.cs:29-132,643-646), so each arm
+                    // targets the matching FACTORY icall, which allocates the
+                    // object and runs that ctor (the throw-chain contract is
+                    // inherited). The result is a reference type -> rr=true,
+                    // returnTypeName for chained member resolution.
+                    // The dropped args (bufferSize / FileOptions / FileShare)
+                    // do not change bytes or open mode on this runtime.
+                    case "CreateText":
+                        return I("il2cpp::runtime::icall_file_create_text", 1, true, true, false,
+                            new[] { "", "" }, null, returnTypeName: "System.IO.StreamWriter");
+                    case "AppendText":
+                        return I("il2cpp::runtime::icall_file_append_text", 1, true, true, false,
+                            new[] { "", "" }, null, returnTypeName: "System.IO.StreamWriter");
+                    case "OpenText":
+                        return I("il2cpp::runtime::icall_file_open_text", 1, true, true, false,
+                            new[] { "", "" }, null, returnTypeName: "System.IO.StreamReader");
+                    case "OpenRead":
+                        return I("il2cpp::runtime::icall_file_open_read", 1, true, true, false,
+                            new[] { "", "" }, null, returnTypeName: "System.IO.FileStream");
+                    case "OpenWrite":
+                        return I("il2cpp::runtime::icall_file_open_write", 1, true, true, false,
+                            new[] { "", "" }, null, returnTypeName: "System.IO.FileStream");
+                    case "Create":
+                        // (string), (string,int) and (string,int,FileOptions):
+                        // the bufferSize validates > 0 (net48) and is otherwise
+                        // dropped; FileOptions is dropped.
+                        if (ps.Length == 1 && ps[0] == 0x0E)
+                            return I("il2cpp::runtime::icall_file_create", 1, true, true, false,
+                                new[] { "", "" }, null, returnTypeName: "System.IO.FileStream");
+                        if (ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x08)
+                            return I("il2cpp::runtime::icall_file_create_buffered", 2, true, true, false,
+                                new[] { "", "", "i" }, null, returnTypeName: "System.IO.FileStream");
+                        if (ps.Length == 3 && ps[0] == 0x0E && ps[1] == 0x08 && ps[2] == 0x11)
+                            return I("il2cpp::runtime::icall_file_create_buffered", 3, true, true, false,
+                                new[] { "", "", "i", "drop" }, null, returnTypeName: "System.IO.FileStream");
+                        // (string,int,FileOptions,FileSecurity): the trailing
+                        // FileSecurity arg (a CLASS) is dropped -- this runtime
+                        // has no ACL model (the FileSecurity members are a
+                        // separate gap set).
+                        if (ps.Length == 4 && ps[0] == 0x0E && ps[1] == 0x08 && ps[2] == 0x11 && ps[3] == 0x12)
+                            return I("il2cpp::runtime::icall_file_create_buffered", 4, true, true, false,
+                                new[] { "", "", "i", "drop", "drop" }, null, returnTypeName: "System.IO.FileStream");
+                        throw new NotSupportedException(
+                            $"LOUD whitelist (net48 has no such overload): File.Create with {ps.Length} " +
+                            "param(s) -- net48 has (string), (string,int), (string,int,FileOptions) and " +
+                            "(string,int,FileOptions,FileSecurity) [Reference Source file.cs:62,69,72]");
+                    case "Open":
+                        // (string, FileMode), (string, FileMode, FileAccess)
+                        // and (string, FileMode, FileAccess, FileShare).
+                        // FileMode/FileAccess/FileShare are enums (VALUETYPE
+                        // 0x11); the runtime takes int32 ("i" cast).
+                        if (ps.Length == 2 && ps[0] == 0x0E && ps[1] == 0x11)
+                            return I("il2cpp::runtime::icall_file_open", 2, true, true, false,
+                                new[] { "", "", "i" }, null, returnTypeName: "System.IO.FileStream");
+                        if (ps.Length == 3 && ps[0] == 0x0E && ps[1] == 0x11 && ps[2] == 0x11)
+                            return I("il2cpp::runtime::icall_file_open_access", 3, true, true, false,
+                                new[] { "", "", "i", "i" }, null, returnTypeName: "System.IO.FileStream");
+                        if (ps.Length == 4 && ps[0] == 0x0E && ps[1] == 0x11 && ps[2] == 0x11 && ps[3] == 0x11)
+                            return I("il2cpp::runtime::icall_file_open_access", 4, true, true, false,
+                                new[] { "", "", "i", "i", "drop" }, null, returnTypeName: "System.IO.FileStream");
+                        throw new NotSupportedException(
+                            $"LOUD whitelist (net48 has no such overload): File.Open with {ps.Length} " +
+                            "param(s) -- net48 has (string,FileMode), (string,FileMode,FileAccess) and " +
+                            "(string,FileMode,FileAccess,FileShare) [Reference Source file.cs:126,129,132]");
+                    case "Replace":
+                        // File.Replace(sourceFile, destinationFile, backupFileName?):
+                        // backupFileName is not modelled (no per-table backup
+                        // slot), ignoreMetadataErrors is dropped. Both overloads
+                        // ride icall_file_replace(src, dst).
+                        if (ps.Length == 3 && ps[0] == 0x0E && ps[1] == 0x0E && ps[2] == 0x0E)
+                            return I("il2cpp::runtime::icall_file_replace", 2, false, false, false,
+                                new[] { "", "" }, appendLiterals: new[] { "drop" });
+                        if (ps.Length == 4 && ps[0] == 0x0E && ps[1] == 0x0E && ps[2] == 0x0E && ps[3] == 0x02)
+                            return I("il2cpp::runtime::icall_file_replace", 2, false, false, false,
+                                new[] { "", "" }, appendLiterals: new[] { "drop", "drop" });
+                        throw new NotSupportedException(
+                            $"LOUD whitelist (net48 has no such overload): File.Replace with {ps.Length} " +
+                            "param(s) -- net48 has (string,string,string) and (string,string,string,bool) " +
+                            "[Reference Source file.cs:136,141]");
                     default: return null;
                 }
             case "System.IO.Directory":
@@ -159,7 +327,10 @@ public static partial class MethodRefResolver
                             $"LOUD whitelist (net48 has no such overload): Directory.GetDirectories with " +
                             $"{count} param(s) -- net48 has only (string), (string,string) and " +
                             "(string,string,SearchOption) [Reference Source directory.cs:666,680,696]");
-                    default: return null;
+                    default: throw new NotSupportedException(
+                        $"LOUD whitelist (batch 167 sync-completion model has no Directory surface): " +
+                        $"System.IO.Directory.{name} -- " +
+                        "non-model-expressable owner, reject at transpile time [Reference Source mscorlib/system/io/directory.cs]");
                 }
             case "System.IO.Path":
                 switch (name)
@@ -212,6 +383,41 @@ public static partial class MethodRefResolver
                         returnTypeName: "System.String");
                     case "GetFileNameWithoutExtension": return I("il2cpp::runtime::il2cpp_path_get_file_name_without_extension", 1, true, true, false,
                         returnTypeName: "System.String");
+                    // 轮 112：Path 扩展面 6 条。GetInvalidFileNameChars /
+                    // GetInvalidPathChars 返回 FRESH char[]（每次调用新数组）。
+                    case "GetInvalidFileNameChars":
+                        if (ps.Length == 0)
+                            return I("il2cpp::runtime::icall_path_get_invalid_file_name_chars", 0, true, true, false,
+                                returnTypeName: "System.Char[]");
+                        return null;
+                    case "GetInvalidPathChars":
+                        if (ps.Length == 0)
+                            return I("il2cpp::runtime::icall_path_get_invalid_path_chars", 0, true, true, false,
+                                returnTypeName: "System.Char[]");
+                        return null;
+                    // GetPathRoot：null 输入 → null；空串 → ArgumentException。
+                    case "GetPathRoot":
+                        if (ps.Length == 1 && ps[0] == 0x0E)
+                            return I("il2cpp::runtime::icall_path_get_path_root", 1, true, true, false,
+                                returnTypeName: "System.String");
+                        return null;
+                    // IsPathRooted：null / 空串 → false（net48）。
+                    case "IsPathRooted":
+                        if (ps.Length == 1 && ps[0] == 0x0E)
+                            return I("il2cpp::runtime::icall_path_is_path_rooted", 1, true, false, false);
+                        return null;
+                    // GetRandomFileName：12 字符随机名（无参数）。
+                    case "GetRandomFileName":
+                        if (ps.Length == 0)
+                            return I("il2cpp::runtime::icall_path_get_random_file_name", 0, true, true, false,
+                                returnTypeName: "System.String");
+                        return null;
+                    // GetTempFileName：创建 0 字节临时文件并返回全路径。
+                    case "GetTempFileName":
+                        if (ps.Length == 0)
+                            return I("il2cpp::runtime::icall_path_get_temp_file_name", 0, true, true, false,
+                                returnTypeName: "System.String");
+                        return null;
                     default: return null;
                 }
             case "System.IO.FileInfo":
@@ -232,7 +438,10 @@ public static partial class MethodRefResolver
                         // call time; 0 when it cannot be stat'ed (M3 result
                         // conventions, see il2cpp_io.h).
                         return I("il2cpp::runtime::icall_fileinfo_get_length", 0, true, false, true, null, "l");
-                    default: return null;
+                    default: throw new NotSupportedException(
+                        $"LOUD whitelist (batch 167 sync-completion model has no FileInfo surface): " +
+                        $"System.IO.FileInfo.{name} -- " +
+                        "non-model-expressable owner, reject at transpile time [Reference Source mscorlib/system/io/fileinfo.cs]");
                 }
             default: return null;
         }

@@ -375,6 +375,10 @@ internal static class ValueTupleSupport
     internal static string ToStringInnerFn(string fullName) => StructName(fullName) + "_ToStringInner";
     internal static string GetHashCodeFn(string fullName) => StructName(fullName) + "_GetHashCode";
     internal static string EqualsFn(string fullName) => StructName(fullName) + "_Equals";
+    // RF-REFL: Object.Equals(object) -- the object-shaped overload of the
+    // tuple `Equals(object)` (ValueTuple`N / Tuple`N). Takes the receiver by
+    // value (self) plus an Il2CppObject* other; returns int32 (net48 bool).
+    internal static string EqualsObjectFn(string fullName) => StructName(fullName) + "_EqualsObject";
     // RF-REFL: IComparable.CompareTo(object) on a tuple -- the structural
     // element-wise comparison with the DEFAULT element order.
     internal static string CompareToFn(string fullName) => StructName(fullName) + "_CompareTo";
@@ -708,6 +712,7 @@ internal static class ValueTupleSupport
             w.Line("// System.ValueTuple (the 0-tuple, C# `ValueTuple.Create()`).");
             w.Line($"struct {name} {{");
             w.Open();
+            w.Line("operator bool() const { return true; }");
             w.Line("};");
             w.Line();
             w.Line($"inline void {CtorFn(fullName)}({name}* self) {{ (void)self; }}");
@@ -741,6 +746,7 @@ internal static class ValueTupleSupport
         w.Open();
         for (var i = 0; i < arity; i++)
             w.Line($"{elems[i].Cpp} {FieldName(arity, i + 1)};");
+        w.Line("operator bool() const { return true; }");
         w.Close();
         w.Line("};");
         w.Line();
@@ -750,6 +756,7 @@ internal static class ValueTupleSupport
         EmitToStringInner(w, name, elems, arity);
         EmitGetHashCode(w, name, elems, arity, fullName);
         EmitEquals(w, name, elems, arity);
+        EmitEqualsObject(w, name, fullName, elems, arity);
         EmitCompareTo(w, name, elems, arity);
         EmitCompareToComparer(w, name, elems, arity);
         EmitAccessors(w, name, elems, arity);
@@ -1044,6 +1051,40 @@ internal static class ValueTupleSupport
         for (var i = 0; i < arity; i++)
             conds.Add(ElementEquals(elems[i], Field(arity, i), $"other.{FieldName(arity, i + 1)}"));
         w.Line($"return {(conds.Count == 0 ? "1" : string.Join(" && ", conds))} ? 1 : 0;");
+        w.Close();
+        w.Line("}");
+        w.Line();
+    }
+
+    //--------------------------------------------------------------------------
+    // Object.Equals(object) -- the boxed-value overload of Equals(object).
+    // Box `self` and delegate to il2cpp_tuple_box_equals, which compares
+    // structurally when both operands are tuple boxes of the same kind family
+    // and falls back to pointer identity otherwise. null and cross-family both
+    // yield false (net48 Equals(object) semantics).
+    //--------------------------------------------------------------------------
+    private static void EmitEqualsObject(CppWriter w, string name, string fullName, TupleElem[] elems, int arity)
+    {
+        var kinds = KeyKinds(fullName);
+        if (kinds == null)
+        {
+            // Unsupported element kinds (nested tuple / user struct): identity
+            // fallback -- only identical box references are equal.
+            w.Line($"inline int32_t {name}_EqualsObject(const {name}& self, Il2CppObject* other)");
+            w.Line("{");
+            w.Open();
+            w.Line("return reinterpret_cast<const Il2CppObject*>(&self) == other ? 1 : 0;");
+            w.Close();
+            w.Line("}");
+            w.Line();
+            return;
+        }
+        w.Line($"inline int32_t {name}_EqualsObject(const {name}& self, Il2CppObject* other)");
+        w.Line("{");
+        w.Open();
+        w.Line($"auto* boxedSelf = il2cpp::runtime::il2cpp_tuple_box(&self, \"{kinds}\");");
+        w.Line("if (boxedSelf == nullptr) return 0;");
+        w.Line("return il2cpp::runtime::il2cpp_tuple_box_equals(boxedSelf, other) ? 1 : 0;");
         w.Close();
         w.Line("}");
         w.Line();

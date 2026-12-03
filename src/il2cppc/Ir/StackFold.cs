@@ -38,6 +38,10 @@ public sealed class MethodContext
     // true while that body runs. Guards for other types are emitted as usual
     // (the cctor dependency order is unchanged).
     public string? CctorOwnerFullName { get; init; }
+    // Method return token (0x06 MethodDef / 0x0B MemberSpec handle): consumed
+    // by the ret fold to unbox a shared generic method's boxed MVAR return
+    // (int/double/etc.) back to the concrete value type at the ret site.
+    public int ReturnToken { get; init; }
     public string? MethodFullName { get; init; }
     // Tail-call optimization (recursion-audit section 6a): the generated C++ function
     // name of the current method (MethodCppName-isomorphic encoding) -- self-
@@ -580,6 +584,16 @@ public static class StackFold
                 {
                     // ldloca: local variable address (M3 Task 11: value-type ctor this/byref).
                     var ldaName = LocName(ctx, (int)ins.Operand);
+                    // P25d/probe-kvp: if the local holds a tracked OBJECT (a
+                    // KeyValuePair`2 holder pushed by our ctor interception),
+                    // push the VALUE so callvirt acts on the object, not an
+                    // int32_t address slot.
+                    if (objTypes.TryGetValue(ldaName, out var ldaType)
+                        && ldaType.StartsWith("System.Collections.Generic.KeyValuePair`2", StringComparison.Ordinal))
+                    {
+                        Push(new LocExpr { Name = ldaName }, ins);
+                        break;
+                    }
                     // tuple1 (ValueTuple): a tuple local initialized in place by
                     // its ctor (the `var t = (1, "a")` shape) has its type in
                     // the IL local signature ("vt:<closedName>") -- record the
@@ -806,17 +820,54 @@ public static class StackFold
                     EmitNewObj(stmts, stack, temps, ins, md, types, exceptionMessages, exceptionCtorParamTypes);
                     break;
                 case ILOpCode.Ret:
-                    stmts.Add(new RetStmt
                     {
-                        // void method: ret pops no return value; stack values
-                        // left over after a join (compiler-preserved constants
-                        // etc.) are dead for void and must be discarded, else
-                        // `return <residual>` -> a compile error on a void
-                        // function's return value.
-                        Value = ctx.ReturnsVoid ? null : (stack.Count > 0 ? stack.Pop() : null),
-                        SourceOffset = ins.Offset,
-                        SourceOpName = OpName(ins.OpCode)
-                    });
+                        var retValue = ctx.ReturnsVoid ? null : (stack.Count > 0 ? stack.Pop() : null);
+                        // BCL PRIMITIVE MVAR return unbox at ret: the callee
+                        // returns a boxed object (Il2CppObject*) but the C++
+                        // signature declares the concrete value type (int/double/
+                        // long/etc.). Unbox by the concrete T so the return type
+                        // matches.
+                        if (md != null && retValue is LocExpr rtv
+                            && ReturnIsVar(md, ctx.ReturnToken)
+                            && VarReturnIsObjectSlot(md, ctx.ReturnToken)
+                            && MvarReturnConcreteType(md, ctx.ReturnToken) is string rtvConcrete)
+                        {
+                            var unboxFn = rtvConcrete switch
+                            {
+                                "System.Int32" => "il2cpp::il2cpp_unbox_int32",
+                                "System.Int64" or "System.UInt64" => "il2cpp::runtime::icall_unbox_long",
+                                "System.Double" or "System.Single" => "il2cpp::runtime::icall_unbox_double",
+                                "System.Boolean" => "il2cpp::runtime::icall_unbox_bool",
+                                "System.Byte" => "il2cpp::runtime::icall_unbox_byte",
+                                _ => null,
+                            };
+                            if (unboxFn is string fn)
+                            {
+                                var rk = rtvConcrete switch
+                                {
+                                    "System.Int32" => "i",
+                                    "System.Int64" or "System.UInt64" => "l",
+                                    "System.Double" or "System.Single" => "d",
+                                    "System.Boolean" => "b",
+                                    "System.Byte" => "b",
+                                    _ => "i",
+                                };
+                                retValue = new CallExpr
+                                {
+                                    Function = fn,
+                                    ReturnsRef = false,
+                                    ResultKind = rk,
+                                    Args = { rtv },
+                                };
+                            }
+                        }
+                        stmts.Add(new RetStmt
+                        {
+                            Value = retValue,
+                            SourceOffset = ins.Offset,
+                            SourceOpName = OpName(ins.OpCode)
+                        });
+                    }
                     break;
                 case ILOpCode.Br:
                 case ILOpCode.Br_s:
@@ -2651,7 +2702,8 @@ public static class StackFold
                 // treat it as a bit identity (int64/double).
                 tempWidths[name] = e switch
                 {
-                    CallExpr ce2 => ce2.ResultKind ?? "i",
+                    CallExpr ce2 => ce2.ResultKind ?? (ce2.Function.Contains("icall_box_", StringComparison.Ordinal)
+                            || ce2.Function.StartsWith("box_", StringComparison.Ordinal) ? "r" : "i"),
                     VirtualCallExpr ve2 => ve2.ResultKind ?? (ve2.ReturnsRef ? "r" : "i"),
                     _ => "r",
                 };
@@ -3384,6 +3436,85 @@ public static class StackFold
         void EmitCall(List<Stmt> stmts, Stack<Expr> stack, List<string> temps, IlInstruction ins,
             MetadataReader? md, IReadOnlyList<TypeDef>? types, bool virtualDispatch)
         {
+            // P25d/probe-kvp: KeyValuePair`2<K,V>.ctor(K,V) -- C# compiles
+            // `new KeyValuePair<K,V>(k,v)` as `ldloca <slot>; call .ctor(K,V)`
+            // for value types (NOT newobj), so EmitNewObj never runs. Stack
+            // carries [..., &slot, key, value]. Pop order: value (top), key,
+            // then receiver address (&slot). Allocate the runtime holder,
+            // init via icall, store back into the local, push object ref.
+            //
+            // The owner gate runs BEFORE the resolver: resolving ANY call here
+            // would surface an unrelated unwired icall (e.g. Array.InitializeArray)
+            // as a fold-killing NotSupportedException, because this hook used to
+            // resolve every `call` just to ask whether it was a KVP ctor.
+            if (md != null
+                && !virtualDispatch
+                && stack.Count >= 3
+                && SafeCtorOwnerName(md, (int)ins.Operand) is { } ctorOwner
+                && ctorOwner.StartsWith("System.Collections.Generic.KeyValuePair`2", StringComparison.Ordinal)
+                && MethodRefResolver.Resolve(md, (int)ins.Operand, types ?? Array.Empty<TypeDef>()) is { CppName: { } kvpCtorName }
+                && kvpCtorName.Contains("KeyValuePair_2", StringComparison.Ordinal)
+                && kvpCtorName.EndsWith("_ctor", StringComparison.Ordinal))
+            {
+                // Find the LocAddrExpr receiver in the stack (csc emits
+                // ldloca <slot>; call .ctor(K,V) with stack [..., &slot,
+                // key, value]).
+                LocAddrExpr? kvpRecvAddr = null;
+                for (var i = 0; i < stack.Count; i++)
+                {
+                    if (stack.ElementAt(i) is LocAddrExpr la)
+                    {
+                        kvpRecvAddr = la;
+                        break;
+                    }
+                }
+                if (kvpRecvAddr == null)
+                    return;
+                // Stack bottom-to-top: [..., &slot, key, value] -> Pop top-first:
+                // value, key, then receiver address (&slot).
+                var valCode = stack.Pop();
+                var keyCode = stack.Pop();
+                var recvExpr = stack.Pop();
+                if (!(recvExpr is LocAddrExpr))
+                    return;
+                var vname = $"t{temps.Count}";
+                temps.Add(vname);
+                // Managed full type name (for objTypes + ToString dispatch)
+                var kvpManagedType = CtorTypeFullName(md, (int)ins.Operand);
+                var initFn = kvpCtorName switch
+                {
+                    var n when n.Contains("_string_int") => "il2cpp::icall_kvp_si_init",
+                    var n when n.Contains("_int_int") => "il2cpp::icall_kvp_ii_init",
+                    var n when n.Contains("_string_string") => "il2cpp::icall_kvp_ss_init",
+                    _ => throw new NotSupportedException($"KeyValuePair .ctor ctor '{kvpCtorName}' has no matching init icall (probe-kvp GAP)")
+                };
+                stmts.Add(new AssignStmt
+                {
+                    Target = vname,
+                    Value = new NewObjExpr { TypeFullName = kvpManagedType },
+                    SourceOffset = ins.Offset,
+                    SourceOpName = OpName(ins.OpCode)
+                });
+                stmts.Add(new CallStmt
+                {
+                    Function = initFn,
+                    SourceOffset = ins.Offset,
+                    SourceOpName = OpName(ins.OpCode),
+                    Args = { new LocExpr { Name = vname }, keyCode, valCode }
+                });
+                // Track object type for ToString dispatch + mirror into local
+                objTypes[vname] = kvpManagedType;
+                objTypes[kvpRecvAddr.Name] = kvpManagedType;
+                stmts.Add(new AssignStmt
+                {
+                    Target = kvpRecvAddr.Name,
+                    Value = new LocExpr { Name = vname },
+                    SourceOffset = ins.Offset,
+                    SourceOpName = OpName(ins.OpCode)
+                });
+                stack.Push(new LocExpr { Name = vname });
+                return;
+            }
             // M5 wiring: receiver/argument-type-aware resolution. The call's
             // FIRST stack value is the receiver (callvirt) or the first
             // explicit argument (call). When it is a tracked temp (newobj /
@@ -4350,6 +4481,20 @@ public static class StackFold
                 // icall_object_to_string (klass/box dispatch; NRE on null).
                 // ToString-specific: every other Object member (GetHashCode/
                 // Equals) maps without a receiver hint.
+                // b8sortcmp Jo3: the same untracked receiver through an
+                // object[] ELEMENT (`return (a[0] ?? "null") + ...` -- the
+                // ldelem.ref result is a CALL/temp, not a LocExpr). The
+                // element's runtime type is erased by the object[] store; net48
+                // dispatches Object::ToString virtually, so the receiver-aware
+                // icall_object_to_string (klass/box dispatch) is the correct
+                // route there too -- not a receiver-gated LOUD.
+                // b8sortcmp Jo3: the same untracked receiver through an
+                // object[] ELEMENT (`return (a[0] ?? "null") + ...` -- the
+                // ldelem.ref result is a CALL/temp, not a LocExpr). The
+                // element's runtime type is erased by the object[] store; net48
+                // dispatches Object::ToString virtually, so the receiver-aware
+                // icall_object_to_string (klass/box dispatch) is the correct
+                // route there too -- not a receiver-gated LOUD.
                 if (md != null && recvType == null && args[0] is LocExpr && IsObjectToString(md, (int)ins.Operand))
                     recvType = "System.Object";
                 // delechain: instance Delegate.Equals(object) -- csc emits the
@@ -4494,7 +4639,18 @@ public static class StackFold
                         // "System.Collections.SortedList.Enumerator") -- the
                         // foreach-finally Dispose on the ldloca'd enumerator
                         // needs the same re-resolve to the deref:r arm.
-                        || recvType == "System.Collections.SortedList.Enumerator"))
+                                                || recvType == "System.Collections.SortedList.Enumerator"
+                        // 轮 108: a Console STANDARD-STREAM receiver (the
+                        // tracked "System.Console.StdStream" pseudo-type) must
+                        // re-resolve the inherited Stream member calls. The
+                        // hint-less first pass lands on the generic
+                        // icall_stream_get_can_read/_write/_seek (an
+                        // il2cpp:: result), which would SKIP the receiver-aware
+                        // re-resolve -- but a real __ConsoleStream answers
+                        // CanRead/CanWrite from its KIND and throws
+                        // NotSupportedException on Length/Position/Read.
+                        || recvType == "System.Console.StdStream")
+)
                     // A delegate's Invoke has no mapping arm by design: it
                     // dispatches through the delegate object's methodPtr,
                     // which the delegate arm below folds to
@@ -4507,7 +4663,16 @@ public static class StackFold
                           && (delegateTypeNames.Contains(recvType) || IsDelegateType(recvType, types))))
                     resolved = MethodRefResolver.Resolve(md, (int)ins.Operand, types ?? Array.Empty<TypeDef>(),
                         recvType, args[0] is LocAddrExpr or StaticFieldAddrExpr
-                            || (args[0] is LocExpr ptrRecv2 && LocWidth(ptrRecv2.Name, ctx, tempWidths) == "ptr"),
+                            || (args[0] is LocExpr ptrRecv2 && LocWidth(ptrRecv2.Name, ctx, tempWidths) == "ptr")
+                            // guidmethod2: a Guid VALUE receiver (a call result, a field read
+                            // or a Guid-width temp) is neither an ldloca address nor a boxed
+                            // reference -- but the Guid dispatches take the "g" byte-slot cast,
+                            // which admits the value slot (GuidValueBytePtr) exactly like an
+                            // address. The mapper's address gate must therefore also admit any
+                            // non-reference Guid receiver; a BOXED Guid has width "r" and keeps
+                            // the klass dispatch (the "g" cast on an Il2CppObject* would be
+                            // ill-formed).
+                            || (recvType == "System.Guid" && ExprWidth(args[0], ctx, tempWidths) != "r"),
                         recvType);
                 // P26 (bcldeep/charconv): FINAL resolution -- no further deferral
                 // is possible after the receiver-hinted re-resolve. A phantom
@@ -4607,7 +4772,23 @@ public static class StackFold
                 // (deref:dt); the delegate-equality fold above is the same
                 // inline-construction precedent. Unmapped value types keep
                 // the existing path (loud vtable failure downstream).
-                if (md != null && constrainedRecvType != null && !IsRuntimeDirect(resolved)
+                // typedrefenum: a USER/BcL ENUM constrained receiver must
+                // OVERRIDE the receiver-agnostic Object::ToString mapping.
+                // TryMapObject (MethodMap.Object.cs:63) resolves a HINT-LESS
+                // Object::ToString to the runtime-direct icall
+                // il2cpp_object_to_string; IsRuntimeDirect would then suppress
+                // every value-type arm below -- including the enum arm that
+                // prints the member NAME. The enum receiver type is the
+                // authority (same precedence the GetHashCode arm below uses).
+                var isEnumConstrainedRecv =
+                    constrainedRecvType != null
+                    && md != null
+                    && IsObjectToString(md, (int)ins.Operand)
+                    && (types?.Any(t => TypeLookup.Matches(t, constrainedRecvType)
+                            && t.BaseTypeName == "System.Enum") == true
+                        || MethodRefResolver.HasBclEnumNameTable(constrainedRecvType));
+                if (md != null && constrainedRecvType != null
+                    && (isEnumConstrainedRecv || !IsRuntimeDirect(resolved))
                     && IsObjectToString(md, (int)ins.Operand))
                 {
                     resolved = constrainedRecvType switch
@@ -5003,6 +5184,53 @@ public static class StackFold
                             // TYPE local can build the unbox_{token} bridge.
                             if (retToken is int srt)
                                 sharedReturnTokens[rtv2.Name] = srt;
+                            // BCL PRIMITIVE VAR return (int/double/long/bool/...):
+                            // the shared object ABI returns a boxed object; unbox it
+                            // here so consumers see the concrete value type.
+                            // ONLY for a SHARED definition: a per-instance clone's
+                            // VAR return follows the clone's own ABI (a reference
+                            // argument like `Pair<int[],string>.Second` returns
+                            // Il2CppObject* directly, and unboxing that pointer as
+                            // an Int32 is a C++ type error -- p-gn13fix4).
+                            var isSharedDef = MetadataTokens.Handle((int)ins.Operand).Kind
+                                    == HandleKind.MethodSpecification
+                                && md.GetMethodSpecification((MethodSpecificationHandle)MetadataTokens.Handle((int)ins.Operand)).Method.Kind
+                                    == HandleKind.MethodDefinition
+                                && GenericUsageAnalyzer.SharedGenericDefs?.Contains(md.GetFullName(
+                                    md.GetMethodDefinition((MethodDefinitionHandle)
+                                        md.GetMethodSpecification((MethodSpecificationHandle)MetadataTokens.Handle((int)ins.Operand)).Method)
+                                        .GetDeclaringType())) == true;
+                            var unboxFn = !isSharedDef ? null : sharedRet switch
+                            {
+                                "System.Int32" => "il2cpp::il2cpp_unbox_int32",
+                                "System.Int64" or "System.UInt64" => "il2cpp::runtime::icall_unbox_long",
+                                "System.Double" or "System.Single" => "il2cpp::runtime::icall_unbox_double",
+                                "System.Boolean" => "il2cpp::runtime::icall_unbox_bool",
+                                "System.Byte" => "il2cpp::runtime::icall_unbox_byte",
+                                _ => null,
+                            };
+                            if (unboxFn is string fn)
+                            {
+                                var rk = sharedRet switch
+                                {
+                                    "System.Int32" => "i",
+                                    "System.Int64" or "System.UInt64" => "l",
+                                    "System.Double" or "System.Single" => "d",
+                                    "System.Boolean" => "b",
+                                    "System.Byte" => "b",
+                                    _ => "i",
+                                };
+                                var unboxed = new CallExpr
+                                {
+                                    Function = fn,
+                                    ReturnsRef = false,
+                                    ResultKind = rk,
+                                    Args = { rtv2 },
+                                };
+                                var popped = stack.Pop();
+                                Push(unboxed, ins);
+                                _ = popped;
+                            }
                         }
                     }
                 }
@@ -7156,6 +7384,45 @@ if (name.EndsWith("list_then_by_chain_ref", StringComparison.Ordinal)) return "l
                 // (typechain callvirt-on-non-instance).
                 if (resolved?.CppName == "il2cpp::runtime::icall_object_get_type" && stack.Peek() is LocExpr gt2)
                     objTypes[gt2.Name] = "System.Type"; // GetType() -> the type NAME string; .Name on it is identity
+                // BCL PRIMITIVE MVAR return unbox for the `call` path
+                // (static generic method returning boxed object slot):
+                else if (md != null && stack.Peek() is LocExpr crt
+                    && ReturnIsVar(md, (int)ins.Operand)
+                    && VarReturnIsObjectSlot(md, (int)ins.Operand)
+                    && (MvarReturnConcreteType(md, (int)ins.Operand) ?? resolved?.ReturnTypeName ?? VarArgRefFullName(md, (int)ins.Operand) ?? SharedReturnConcreteType(md, (int)ins.Operand)) is string callSharedRet2)
+                {
+                    var unboxFn = callSharedRet2 switch
+                    {
+                        "System.Int32" => "il2cpp::il2cpp_unbox_int32",
+                        "System.Int64" or "System.UInt64" => "il2cpp::runtime::icall_unbox_long",
+                        "System.Double" or "System.Single" => "il2cpp::runtime::icall_unbox_double",
+                        "System.Boolean" => "il2cpp::runtime::icall_unbox_bool",
+                        "System.Byte" => "il2cpp::runtime::icall_unbox_byte",
+                        _ => null,
+                    };
+                    if (unboxFn is string fn)
+                    {
+                        var rk = callSharedRet2 switch
+                        {
+                            "System.Int32" => "i",
+                            "System.Int64" or "System.UInt64" => "l",
+                            "System.Double" or "System.Single" => "d",
+                            "System.Boolean" => "b",
+                            "System.Byte" => "b",
+                            _ => "i",
+                        };
+                        var unboxed = new CallExpr
+                        {
+                            Function = fn,
+                            ReturnsRef = false,
+                            ResultKind = rk,
+                            Args = { crt },
+                        };
+                        var popped = stack.Pop();
+                        Push(unboxed, ins);
+                        _ = popped;
+                    }
+                }
                 else if (resolved?.ReturnTypeName != null && stack.Peek() is LocExpr rt2)
                     objTypes[rt2.Name] = BareManagedName(resolved.ReturnTypeName);
                 // D5 (surface 4): a SHARED method-level generic method's MVAR
@@ -7343,7 +7610,13 @@ if (name.EndsWith("list_then_by_chain_ref", StringComparison.Ordinal)) return "l
             // System.TimeSpan) are runtime structs (Il2CppDateTime /
             // Il2CppTimeSpan) -- the same in-place path, with the ctor
             // resolved to the runtime icall (ResultIsReceiver).
-            var isValueTypeNewobj = (TypeLookup.Find(types ?? Array.Empty<TypeDef>(), typeFullName) is { IsValueType: true })
+            var isValueTypeNewobj = (TypeLookup.Find(types ?? Array.Empty<TypeDef>(), typeFullName) is { IsValueType: true }
+                // P25d/probe-kvp: KeyValuePair`2<K,V> IsValueType=true but this
+                // runtime models every pair as an Il2CppObject* holder object
+                // (Il2CppDictKvpSI/II/SS), not an in-place struct. Exclude so
+                // EmitNewObj takes the reference-allocation path (object_new on
+                // the runtime-descriptor class).
+                && !typeFullName.StartsWith("System.Collections.Generic.KeyValuePair`2", StringComparison.Ordinal))
                 || typeFullName is "System.DateTime" or "System.TimeSpan" or "System.Decimal"
                 // LOUD P0-02/03: Guid is a 16-byte value (uint8_t[16] slot);
                 // the ctor writes the bytes in place (Guid.Parse ABI), not a
@@ -10096,6 +10369,22 @@ if (name.EndsWith("list_then_by_chain_ref", StringComparison.Ordinal)) return "l
                 // phantom generated-name path -- vtmeta1).
                 if (dn != null && ValueTupleSupport.IsValueTupleName(dn))
                     return ValueTupleSupport.ClosedNameFromSpec(md, handle) ?? "System.Object";
+                // GN-24 (probe-kvp): a KeyValuePair`2<T,U>` TypeSpec constrained
+                // marker decodes to the closed instantiation name so the
+                // ValueType constrained-call fold routes `kvp.ToString()` /
+                // `kvp.GetKey()` to the dictsi KVP icalls (GetKeys/GetValues
+                // remain LOUD). Without this arm TypeSpecName falls back to
+                // "System.Runtime.CompilerServices.TaskAwaiter`1" (line 10137)
+                // and TryMapObject misroutes the receiver -> LOUD -> whole
+                // method not transpiled.
+                if (dn == "System.Collections.Generic.KeyValuePair`2")
+                {
+                    var argc = sig.ReadCompressedInteger();
+                    var args = new string[argc];
+                    for (int i = 0; i < argc; ++i)
+                        args[i] = ReadM3Arg(md, ref sig, sig.ReadByte());
+                    return "System.Collections.Generic.KeyValuePair`2_" + string.Join("_", args);
+                }
             }
             return "System.Runtime.CompilerServices.TaskAwaiter`1";
         }
@@ -10368,6 +10657,12 @@ if (name.EndsWith("list_then_by_chain_ref", StringComparison.Ordinal)) return "l
         // signature slot is a generic parameter (0x13 VAR / 0x1E MVAR).
         static bool ReturnIsVar(MetadataReader md, int token)
         {
+            // A method context's ReturnToken is 0 for every non-generic method
+            // (and for tests that never set it): token 0 is the nil handle, and
+            // casting it to MemberReferenceHandle throws InvalidCastException
+            // inside the default arm below. A nil token cannot carry a VAR
+            // return, so answer false before touching the metadata tables.
+            if (token == 0) return false;
             // D5: a MethodSpec token recurses to the generic method's own
             // signature (a shared method-level def call -- the spec wraps the
             // underlying MethodDef). Cross-assembly (MemberRef) specs stay BCL.
@@ -10383,9 +10678,13 @@ if (name.EndsWith("list_then_by_chain_ref", StringComparison.Ordinal)) return "l
                     if (ms.Method.Kind != HandleKind.MethodDefinition) return false;
                     sigHandle = md.GetMethodDefinition((MethodDefinitionHandle)ms.Method).Signature;
                     break;
-                default:
+                case HandleKind.MemberReference:
                     sigHandle = md.GetMemberReference((MemberReferenceHandle)h).Signature;
                     break;
+                default:
+                    // Any other handle kind (TypeRef/TypeDef/FieldDef/...) is
+                    // not a callable signature carrier.
+                    return false;
             }
             var rs = md.GetBlobReader(sigHandle);
             var hdr = rs.ReadSignatureHeader();
@@ -10403,9 +10702,18 @@ if (name.EndsWith("list_then_by_chain_ref", StringComparison.Ordinal)) return "l
         static string? VarArgRefFullName(MetadataReader md, int token)
         {
             var h = MetadataTokens.Handle(token);
+            // A MethodSpecification token is a CLOSED GENERIC METHOD call (Id<long>),
+            // not a MemberRef: casting it to MemberReferenceHandle throws
+            // InvalidCastException and kills the whole fold ("Specified cast is
+            // not valid" -> the enclosing Main was not transpiled). Its return
+            // type is decided by the MethodSpec concretes (SharedReturnConcreteType),
+            // so this MemberRef-parent decode does not apply.
+            if (h.Kind == HandleKind.MethodSpecification) return null;
             EntityHandle parent = h.Kind == HandleKind.MethodDefinition
                 ? md.GetMethodDefinition((MethodDefinitionHandle)h).GetDeclaringType()
-                : md.GetMemberReference((MemberReferenceHandle)h).Parent;
+                : h.Kind == HandleKind.MemberReference
+                ? md.GetMemberReference((MemberReferenceHandle)h).Parent
+                : default;
             if (parent.Kind != HandleKind.TypeSpecification) return null;
             var sig = md.GetBlobReader(md.GetTypeSpecification((TypeSpecificationHandle)parent).Signature);
             if (sig.ReadByte() != 0x15) return null; // GENERICINST
@@ -10453,6 +10761,19 @@ if (name.EndsWith("list_then_by_chain_ref", StringComparison.Ordinal)) return "l
                 HandleKind.TypeSpecification => GenericInstantiationName(md, (TypeSpecificationHandle)owner),
                 _ => throw new NotSupportedException($"newobj owner kind {owner.Kind} not supported in M2"),
             };
+        }
+
+        // The PROBE-ONLY twin of CtorTypeFullName: answer the ctor's owner name
+        // without throwing, so a hook that only cares about ONE owner family
+        // (the KeyValuePair`2 ctor interception) can gate itself before paying
+        // a resolver call -- resolving any other `call` there would surface an
+        // unrelated unwired icall and kill the whole fold. An undecodable token
+        // answers null, which the caller treats as "not my family".
+        static string? SafeCtorOwnerName(MetadataReader md, int token)
+        {
+            try { return CtorTypeFullName(md, token); }
+            catch (NotSupportedException) { return null; }
+            catch (ArgumentException) { return null; }
         }
 
         // Whether a newobj token is a DELEGATE construction, decided from the
@@ -11382,7 +11703,7 @@ if (name.EndsWith("list_then_by_chain_ref", StringComparison.Ordinal)) return "l
             // ptr-pinvoke: a pointer/IntPtr slot is already 64-bit -- it must
             // not take the 32-bit zero-extension helper (which would truncate
             // a `(ulong)ptr` to 32 bits before widening).
-            LocExpr l => LocWidth(l.Name, ctx, tempWidths) is not ("l" or "d" or "r" or "ptr" or "uptr"),
+            LocExpr l => LocWidth(l.Name, ctx, tempWidths) is not ("l" or "d" or "r" or "ptr" or "uptr" or "p"),
             BinaryExpr b => b.Kind is not ("l" or "d"),
             UnaryExpr => true,
             IntConstExpr => false, // handled by the const fold above
@@ -11803,7 +12124,42 @@ if (name.EndsWith("list_then_by_chain_ref", StringComparison.Ordinal)) return "l
     static bool VarReturnIsObjectSlot(MetadataReader md, int token)
     {
         var h = MetadataTokens.Handle(token);
-        if (h.Kind == HandleKind.MethodSpecification) return true;
+        // A MethodSpec call names a CLOSED generic method (Id<long>). Whether its
+        // VAR return is the boxed object slot depends on the ABI the call
+        // actually binds to, never on "is a generic method" alone:
+        //   * a TYPE-DIRECTED definition gets the per-instance {name}_long/_double
+        //     variant (or the base definition) whose return IS the raw value slot
+        //     -- applying the unbox bridge there double-unboxes a plain int32_t
+        //     (genlist `Id<int>(42)` -> il2cpp_unbox_int32(int32_t) compile error).
+        //   * a SHARED definition collapses onto the object ABI (boxed slot).
+        // The scan map (GenericMethodVariants, keyed by the resolved C++ name)
+        // carries that verdict; the resolver's routing above reads the SAME map.
+        // An absent map keeps the historical boxed assumption (legacy arm).
+        if (h.Kind == HandleKind.MethodSpecification)
+        {
+            var ms = md.GetMethodSpecification((MethodSpecificationHandle)h);
+            // Cross-assembly specs (BCL generic methods) have no per-instance
+            // clone; MvarReturnConcreteType refuses them too, so keep the
+            // historical classification for that shape.
+            if (ms.Method.Kind != HandleKind.MethodDefinition) return true;
+            var dm = md.GetMethodDefinition((MethodDefinitionHandle)ms.Method);
+            // A SHARED definition collapses every instantiation onto the object
+            // ABI -- its MVAR return IS the boxed object slot.
+            if (GenericUsageAnalyzer.SharedGenericDefs?.Contains(md.GetFullName(dm.GetDeclaringType())) == true)
+                return true;
+            // The {name}_string variant of a type-agnostic method returns
+            // Il2CppObject* (a REFERENCE, not a boxed value): the unbox bridge
+            // must never run on it. Its generic argument is the String token
+            // (0x0E). Every other per-instance binding (the all-int base
+            // definition, {name}_long/_double/_<struct>) returns a RAW value
+            // slot: applying unbox there double-boxes (genlist Id<int>).
+            var sm = md.GetMethodSpecification((MethodSpecificationHandle)h);
+            var gs = md.GetBlobReader(sm.Signature);
+            if (gs.ReadByte() == 0x0A && gs.ReadCompressedInteger() == 1
+                && MethodSignatureCoder.SkipCustomModifiers(ref gs, gs.ReadByte()) == 0x0E)
+                return true;
+            return false;
+        }
         if (h.Kind != HandleKind.MemberReference) return true;
         var mr = md.GetMemberReference((MemberReferenceHandle)h);
         if (mr.Parent.Kind != HandleKind.TypeSpecification) return true;
@@ -12474,6 +12830,80 @@ if (name.EndsWith("list_then_by_chain_ref", StringComparison.Ordinal)) return "l
     // MethodSpecification recurses to the generic method's signature. Mirrors
     // UserCallResultKind's decode (same blob shape).
     //--------------------------------------------------------------------------
+    // Decode a (generic) method's MVAR return concrete full name from its token:
+    //   - MethodDefinition/MemberReference: the declaring type is NOT generic in
+    //     this context; the return VAR index carries a formal 0x13/0x1E param --
+    //     the concrete type comes only via MethodSpec instantiation (caller gate).
+    //   - MethodSpecification: recurse to the underlying MethodDef signature,
+    //     read the return VAR index, then resolve that genIndex from the spec's
+    //     GENERICINST blob (primitives via the scalar table; CLASS/VALUETYPE via
+    //     handle decode). Null for non-VAR returns or undecodable shapes.
+    static string? MvarReturnConcreteType(MetadataReader md, int token)
+    {
+        var h = MetadataTokens.Handle(token);
+        BlobHandle sigHandle;
+        int mvarIdx;
+        BlobHandle? genSigHandle = null;
+        switch (h.Kind)
+        {
+            case HandleKind.MethodDefinition:
+                sigHandle = md.GetMethodDefinition((MethodDefinitionHandle)h).Signature;
+                break;
+            case HandleKind.MemberReference:
+                sigHandle = md.GetMemberReference((MemberReferenceHandle)h).Signature;
+                break;
+            case HandleKind.MethodSpecification:
+            {
+                var spec = md.GetMethodSpecification((MethodSpecificationHandle)h);
+                if (spec.Method.Kind != HandleKind.MethodDefinition) return null;
+                sigHandle = md.GetMethodDefinition((MethodDefinitionHandle)spec.Method).Signature;
+                genSigHandle = spec.Signature;
+                break;
+            }
+            default:
+                return null;
+        }
+        var rs = md.GetBlobReader(sigHandle);
+        var hdr = rs.ReadSignatureHeader();
+        if (hdr.IsGeneric) _ = rs.ReadCompressedInteger();
+        _ = rs.ReadCompressedInteger(); // param count
+        var ret = MethodSignatureCoder.SkipCustomModifiers(ref rs, rs.ReadByte());
+        if (ret is not (0x13 or 0x1E)) return null;
+        mvarIdx = rs.ReadCompressedInteger();
+        if (genSigHandle is { } gs && MvarReturnConcreteTypeFromGenArg(md, gs, mvarIdx) is { } name)
+            return name;
+        return null;
+    }
+
+    static string? MvarReturnConcreteTypeFromGenArg(MetadataReader md, BlobHandle genSigHandle, int genIndex)
+    {
+        var gsig = md.GetBlobReader(genSigHandle);
+        if (gsig.ReadByte() != 0x0A) return null; // GENERICINST
+        var argc = gsig.ReadCompressedInteger();
+        if ((uint)genIndex >= (uint)argc) return null;
+        byte b = 0;
+        for (var i = 0; i <= genIndex; i++)
+            b = MethodSignatureCoder.SkipCustomModifiers(ref gsig, gsig.ReadByte());
+        return b switch
+        {
+            0x02 => "System.Boolean",
+            0x03 => "System.Char",
+            0x04 => "System.SByte",
+            0x05 => "System.Byte",
+            0x06 => "System.Int16",
+            0x07 => "System.UInt16",
+            0x08 => "System.Int32",
+            0x09 => "System.UInt32",
+            0x0A => "System.Int64",
+            0x0B => "System.UInt64",
+            0x0C => "System.Single",
+            0x0D => "System.Double",
+            0x0E => "System.String",
+            0x1C => "System.Object",
+            _ => null,
+        };
+    }
+
     static bool IlCallReturnsValue(MetadataReader? md, int token)
     {
         if (md == null) return false;

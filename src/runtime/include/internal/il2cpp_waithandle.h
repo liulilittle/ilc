@@ -82,6 +82,12 @@ void icall_waithandle_semaphore_ctor(Il2CppObject* self, int32_t initialCount,
 
 // Mutex(): allocates the native state (unowned).
 void icall_waithandle_mutex_ctor(Il2CppObject* self);
+// 轮 210: the named/bool forms -- Mutex(bool initiallyOwned) and the
+// (bool, string[, out bool createdNew]) family. The name is dropped (no
+// named-handle registry here); when initiallyOwned is true the constructing
+// thread ACQUIRES the mutex immediately; createdNew answers true.
+void icall_waithandle_mutex_ctor_ex(Il2CppObject* self, bool initiallyOwned,
+                                    bool* createdNew);
 
 // EventWaitHandle(bool initialState, EventResetMode mode): mode 0 = AutoReset,
 // 1 = ManualReset (net48 EventResetMode enum); otherwise

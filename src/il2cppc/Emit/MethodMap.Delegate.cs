@@ -56,6 +56,23 @@ public static partial class MethodRefResolver
                 // Remove removes only the LAST). Same delegate-type result
                 // tracking as Remove (the LAST-arg hint carries the type).
                 return I("il2cpp::runtime::icall_delegate_remove_all", 2, true, true, false, returnTypeName: arg0Type);
+            case "GetHashCode":
+                // Delegate.GetHashCode(): runtime hashes the flattened methodPtr
+                // (delegateext.cpp icall_delegate_get_hash_code).
+                return count == 0
+                    ? I("il2cpp::runtime::icall_delegate_get_hash_code", 0, true, false, true)
+                    : null;
+            case "Clone":
+            case "GetObjectData":
+                // No runtime object model / icall for these (no
+                // il2cpp_delegate_clone / icall_delegate_get_object_data) --
+                // LOUD so the cmake build fails early rather than emitting a
+                // phantom generated-name symbol.
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no runtime descriptor/model): System.Delegate::{name} -- " +
+                    "no runtime object model / icall exists for this member; net48 clones " +
+                    "and serialization via GetObjectData require delegate object-model support " +
+                    "not present in this runtime [Reference Source: net48 mscorlib System.Delegate]");
             // M7 delegate2 (2026-08-08): Delegate.get_Method -- the runtime
             // delegate (il2cpp_delegate.h) stores only a raw methodPtr, and
             // the name registry (delegateext.cpp icall_delegate_get_method_name,
@@ -98,6 +115,23 @@ public static partial class MethodRefResolver
                     "a runtime MethodInfo has no AOT support (no runtime method-binding table); only the (Type, MethodInfo) form maps " +
                     "to the LOUD stub il2cpp_createdelegate_loud " +
                     "[Reference Source: net48 mscorlib System.Delegate.CreateDelegate]");
+            // 轮 225 续：Delegate.BindToMethodInfo / BindToMethodName 是 CLR 委托
+            // 绑定的内部分发入口（net48 Delegate.cs 用于动态委托创建）。本运行时
+            // AOT 镜像不承载运行时委托绑定（CreateDelegate 已整 owner LOUD），
+            // 两者均无对应运行时 icall，LOUD 而不落到生成名路径。
+            case "BindToMethodInfo":
+            case "BindToMethodName":
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no runtime descriptor/model): System.Delegate::{name} -- " +
+                    "运行时委托绑定分发，本运行时不承载运行时委托构建，无对应运行时 icall " +
+                    "[Reference Source: net48 mscorlib System.Delegate]");
+            // 轮 225 续：Delegate.DelegateConstruct 是 CLR 内部委托构造入口，
+            // 无运行时 icall，LOUD。
+            case "DelegateConstruct":
+                throw new NotSupportedException(
+                    $"LOUD whitelist (no runtime descriptor/model): System.Delegate::{name} -- " +
+                    "CLR 内部委托构造，本运行时不承载运行时委托构建，无对应运行时 icall " +
+                    "[Reference Source: net48 mscorlib System.Delegate]");
             // P6: Delegate internal helpers -- the BCL calls these for delegate
             // infrastructure but the ILC runtime reimplements delegates natively.
             // Stubs return sensible defaults.
@@ -113,5 +147,48 @@ public static partial class MethodRefResolver
             case "CompareUnmanagedFunctionPtrs": return I("il2cpp::runtime::icall_delegate_compare_unmanaged_function_ptrs", 2, true, false, false);
             default: return null;
         }
+    }
+
+    // Batch 167b: delegate APM (BeginInvoke/EndInvoke) stub dispatch on
+    // System.MulticastDelegate. These LOUD at runtime -- the minimal
+    // synchronous-completion model has no ThreadPool / completion port.
+    private static ResolvedMethod? TryMapDelegateMulticast(string owner, string name, byte[] ps, int count,
+        byte[]? genArgs, string? receiverType, bool receiverIsAddress,
+        string? arg0Type, string? arg1Type, byte ret = 0x01)
+    {
+        // end_invoke: EndInvoke(IAsyncResult) -- void reads no result,
+        // any other return reads the boxed result (i4, bool, char, VAR,
+        // MVAR... all unbox through the same gen path).
+        if (name == "EndInvoke" && count == 1)
+        {
+            if (ret == 0x01)
+                return I("il2cpp::runtime::icall_delegate_end_invoke_void", 1, false, false, true,
+                    new[] { "", "" });
+            return I("il2cpp::runtime::icall_delegate_end_invoke_gen", 1, true, false, true,
+                new[] { "", "" });
+        }
+        // 轮 225 续：MulticastDelegate 实例成员（探针未命中 6 行）。
+        // Equals(object) -> icall_delegate_equals；GetHashCode -> icall_delegate_get_hash_code；
+        // GetInvocationList -> icall_delegate_get_invocation_list；
+        // op_Equality/op_Inequality (静态，2 参 Delegate,Delegate) -> icall_delegate_equals；
+        // GetObjectData -> LOUD（无序列化载体/运行时对象模型）。
+        if (name == "Equals" && count == 1)
+            return I("il2cpp::runtime::icall_delegate_equals", 1, true, false, true);
+        if (name == "GetHashCode" && count == 0)
+            return I("il2cpp::runtime::icall_delegate_get_hash_code", 0, true, false, true);
+        if (name == "GetInvocationList" && count == 0)
+            return I("il2cpp::runtime::icall_delegate_get_invocation_list", 0, true, true, true);
+        if ((name == "op_Equality" || name == "op_Inequality") && count == 2)
+            return I("il2cpp::runtime::icall_delegate_equals", 2, true, false, false);
+        if (name == "GetObjectData")
+            throw new NotSupportedException(
+                $"LOUD whitelist (no runtime descriptor/model): System.MulticastDelegate::{name} -- " +
+                "无运行时序列化载体/对象模型，无对应 icall " +
+                "[Reference Source: net48 mscorlib System.MulticastDelegate]");
+        // begin_invoke: IAsyncResult BeginInvoke(..., AsyncCallback, object)
+        if (name == "BeginInvoke")
+            return I("il2cpp::runtime::icall_delegate_begin_invoke", count, true, true, true,
+                new[] { "", "", "" }, returnTypeName: "System.IAsyncResult");
+        return null;
     }
 }

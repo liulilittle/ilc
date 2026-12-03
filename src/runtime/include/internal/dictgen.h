@@ -246,6 +246,7 @@ Il2CppObject* il2cpp_dict_gen_enumerator_get_current(Il2CppObject* self);
 void il2cpp_dict_gen_enumerator_dispose(Il2CppObject* self);
 int32_t il2cpp_kvp_gen_int_string_get_key(Il2CppObject* self);
 Il2CppObject* il2cpp_kvp_gen_int_string_get_value(Il2CppObject* self);
+Il2CppString* il2cpp_kvp_gen_int_string_to_string(Il2CppObject* self);
 
 namespace runtime {
 

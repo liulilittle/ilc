@@ -74,6 +74,11 @@ Il2CppObject* icall_environment_get_current_directory();
 // -1; 0 = success, non-zero = the target directory is invalid/unreachable.
 int32_t icall_environment_set_current_directory(Il2CppObject* path);
 
+// Environment.SystemPageSize -> int32. The host's memory page size in bytes
+// (net48: Environment.SystemPageSize; Windows GetSystemInfo.dwPageSize,
+// POSIX sysconf(_SC_PAGESIZE) with a 4096 fallback).
+int32_t icall_environment_get_system_page_size();
+
 // Environment.TickCount -> int32. 32-bit signed milliseconds since system
 // start (net48 semantics; see the header comment for the wrap behavior).
 int32_t icall_environment_get_tick_count();

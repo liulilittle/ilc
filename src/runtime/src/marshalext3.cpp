@@ -173,6 +173,14 @@ int32_t LookupExceptionHResult(const char* shortName)
     return static_cast<int32_t>(0x80131500); // COR_E_EXCEPTION
 }
 
+// console134: the SAME table, keyed by FULL type name ("System.IO.IOException"),
+// for the catch CARRIER. net48 seeds _HResult in the exception's ctor, so a
+// caught exception reports its type's default without anyone setting it
+// explicitly. The namespace prefix and any chain suffix are stripped here
+// because the table stores short names; an unknown type keeps the
+// COR_E_EXCEPTION fallback.
+
+
 // Is this descriptor a VALUE type (its base chain reaches System.ValueType)?
 // Same criterion as boxingext2.cpp's IsValueTypeClass (that helper is
 // file-local there): the transpiler wires every generated user-struct {T}_class
@@ -195,6 +203,25 @@ bool MarshalBoxIsValueType(Il2CppClass* klass)
 }
 
 } // namespace
+
+int32_t il2cpp_exception_default_hresult_for_type(const char* fullTypeName)
+{
+    if (fullTypeName == nullptr) return static_cast<int32_t>(0x80131500);
+    const char* shortName = fullTypeName;
+    for (const char* p = fullTypeName; *p != '\0'; ++p)
+    {
+        if (*p == '.') shortName = p + 1;
+        else if (*p == ',') break;
+    }
+    const char* end = shortName;
+    while (*end != '\0' && *end != ',') ++end;
+    char buf[128];
+    const size_t n = static_cast<size_t>(end - shortName);
+    if (n == 0 || n >= sizeof(buf)) return static_cast<int32_t>(0x80131500);
+    std::memcpy(buf, shortName, n);
+    buf[n] = '\0';
+    return LookupExceptionHResult(buf);
+}
 
 //------------------------------------------------------------------------------
 // icall_marshal_get_hr_for_exception -- Marshal.GetHRForException(Exception).

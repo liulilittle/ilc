@@ -144,3 +144,15 @@ tests/cases/*/out_*/
 
 # local agent scratch (oracle probes, build logs) -- never committed
 .work/
+
+# local agent scratch files (per-run notes, ad-hoc evidence dumps)
+/w*.txt
+/todo.txt
+/cleanup_blocked_evidence.txt
+/mrr_head.cs
+
+# WSL runtime build tree
+/build-runtime-wsl/
+
+# Python bytecode caches
+__pycache__/

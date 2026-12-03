@@ -203,16 +203,17 @@ public class MethodMapTestsEnvRandom
     }
 
     //--------------------------------------------------------------------------
-    // Unknown members -- both domains fall back to the generated-name path
+    // Unknown members -- Environment is an internal ICALL owner, so a miss is
+    // a LOUD whitelist rejection (never a generated-name phantom).
     //--------------------------------------------------------------------------
     [Fact]
-    public void Resolve_Environment_UnknownMember_FallsBackToGeneratedName()
+    public void Resolve_Environment_UnknownMember_IsLoudWhitelist()
     {
-        var resolved = ResolveMember(Synthesize("System", "Environment", "Frobnicate", Sig(0x08, 0x08)), "Frobnicate");
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("System", "Environment", "Frobnicate", Sig(0x08, 0x08)), "Frobnicate"));
 
-        Assert.StartsWith("System_Environment_Frobnicate_", resolved.CppName);
-        Assert.Matches("^[A-Za-z_][A-Za-z0-9_]*$", resolved.CppName);
-        Assert.True(resolved.ReturnsValue);
+        Assert.Contains("System.Environment::Frobnicate", ex.Message);
+        Assert.Contains("not wired in M5", ex.Message);
     }
 
     [Fact]

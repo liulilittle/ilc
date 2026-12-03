@@ -126,6 +126,13 @@ public sealed class MethodDef
     public int GenericArity { get; init; }
     public bool IsGenericMethod => GenericArity > 0;
 
+    // Per-instance clone suffix for generic methods. Non-null when this MethodDef
+    // is a clone of a generic definition with the MVAR substituted to a concrete
+    // type (e.g. Run<T> cloned as Run_int / Run_string). Null for the definition
+    // itself (T=int32 default). Used as the InstantiationSuffixHint during body
+    // emission so MVAR TypeSpecs in the body resolve to concrete types.
+    public string? InstantiationSuffix { get; init; }
+
     // R2b P2 (parallel VAR channel): which signature slots are generic
     // parameters (0x13 VAR / 0x1E MVAR). ParamTypes/ReturnTypeName KEEP the
     // raw "i"/"" encoding (the hash channel -- A3 C3: MethodCppName and the

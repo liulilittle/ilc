@@ -1,387 +1,293 @@
-System.Activator	CreateComInstanceFrom	System.Runtime.Remoting.ObjectHandle (System.String, System.String)
-System.Activator	CreateComInstanceFrom	System.Runtime.Remoting.ObjectHandle (System.String, System.String, System.Byte[], System.Configuration.Assemblies.AssemblyHashAlgorithm)
-System.Activator	CreateInstanceFrom	System.Runtime.Remoting.ObjectHandle (System.AppDomain, System.String, System.String)
-System.Activator	CreateInstanceFrom	System.Runtime.Remoting.ObjectHandle (System.AppDomain, System.String, System.String, System.Boolean, System.Reflection.BindingFlags, System.Reflection.Binder, System.Object[], System.Globalization.CultureInfo, System.Object[])
-System.Activator	CreateInstanceFrom	System.Runtime.Remoting.ObjectHandle (System.AppDomain, System.String, System.String, System.Boolean, System.Reflection.BindingFlags, System.Reflection.Binder, System.Object[], System.Globalization.CultureInfo, System.Object[], System.Security.Policy.Evidence)
-System.Activator	CreateInstanceFrom	System.Runtime.Remoting.ObjectHandle (System.String, System.String)
-System.Activator	CreateInstanceFrom	System.Runtime.Remoting.ObjectHandle (System.String, System.String, System.Boolean, System.Reflection.BindingFlags, System.Reflection.Binder, System.Object[], System.Globalization.CultureInfo, System.Object[])
-System.Activator	CreateInstanceFrom	System.Runtime.Remoting.ObjectHandle (System.String, System.String, System.Boolean, System.Reflection.BindingFlags, System.Reflection.Binder, System.Object[], System.Globalization.CultureInfo, System.Object[], System.Security.Policy.Evidence)
-System.Activator	CreateInstanceFrom	System.Runtime.Remoting.ObjectHandle (System.String, System.String, System.Object[])
-System.Activator	GetObject	System.Object (System.Type, System.String)
-System.Activator	GetObject	System.Object (System.Type, System.String, System.Object)
-System.Boolean	GetTypeCode	System.TypeCode ()
-System.Byte	GetTypeCode	System.TypeCode ()
-System.Byte	Parse	System.Byte (System.String)
-System.Byte	Parse	System.Byte (System.String, System.Globalization.NumberStyles)
-System.Byte	Parse	System.Byte (System.String, System.Globalization.NumberStyles, System.IFormatProvider)
-System.Byte	Parse	System.Byte (System.String, System.IFormatProvider)
-System.Byte	TryParse	System.Boolean (System.String, System.Globalization.NumberStyles, System.IFormatProvider, System.Byte&)
-System.Char	ConvertFromUtf32	System.String (System.Int32)
-System.Char	ConvertToUtf32	System.Int32 (System.Char, System.Char)
-System.Char	ConvertToUtf32	System.Int32 (System.String, System.Int32)
-System.Char	GetTypeCode	System.TypeCode ()
-System.Char	GetUnicodeCategory	System.Globalization.UnicodeCategory (System.Char)
-System.Char	IsLetterOrDigit	System.Boolean (System.String, System.Int32)
-System.Char	IsNumber	System.Boolean (System.Char)
-System.Char	ToLower	System.Char (System.Char, System.Globalization.CultureInfo)
-System.Char	ToString	System.String (System.IFormatProvider)
-System.Char	ToUpper	System.Char (System.Char, System.Globalization.CultureInfo)
-System.Char	TryParse	System.Boolean (System.String, System.Char&)
-System.Collections.Generic.Dictionary`2	ContainsValue	System.Boolean (!1)
-System.Collections.Generic.Dictionary`2	GetObjectData	System.Void (System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext)
-System.Collections.Generic.Dictionary`2	OnDeserialization	System.Void (System.Object)
-System.Collections.Generic.Dictionary`2	get_Comparer	System.Collections.Generic.IEqualityComparer`1<!0> ()
-System.Collections.Generic.List`1	AsReadOnly	System.Collections.ObjectModel.ReadOnlyCollection`1<!0> ()
-System.Collections.Generic.List`1	ConvertAll	System.Collections.Generic.List`1<!!0> (System.Converter`2<!0, !!0>)
-System.Collections.Generic.List`1	TrimExcess	System.Void ()
-System.Collections.Hashtable	Clone	System.Object ()
-System.Collections.Hashtable	Contains	System.Boolean (System.Object)
-System.Collections.Hashtable	CopyTo	System.Void (System.Array, System.Int32)
-System.Collections.Hashtable	GetEnumerator	System.Collections.IDictionaryEnumerator ()
-System.Collections.Hashtable	GetObjectData	System.Void (System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext)
-System.Collections.Hashtable	OnDeserialization	System.Void (System.Object)
-System.Collections.Hashtable	Synchronized	System.Collections.Hashtable (System.Collections.Hashtable)
-System.Collections.Hashtable	get_IsFixedSize	System.Boolean ()
-System.Collections.Hashtable	get_IsReadOnly	System.Boolean ()
-System.Collections.Hashtable	get_IsSynchronized	System.Boolean ()
-System.Collections.Hashtable	get_SyncRoot	System.Object ()
-System.Console	MoveBufferArea	System.Void (System.Int32, System.Int32, System.Int32, System.Int32, System.Int32, System.Int32)
-System.Console	MoveBufferArea	System.Void (System.Int32, System.Int32, System.Int32, System.Int32, System.Int32, System.Int32, System.Char, System.ConsoleColor, System.ConsoleColor)
-System.Console	OpenStandardError	System.IO.Stream ()
-System.Console	OpenStandardError	System.IO.Stream (System.Int32)
-System.Console	OpenStandardInput	System.IO.Stream ()
-System.Console	OpenStandardInput	System.IO.Stream (System.Int32)
-System.Console	OpenStandardOutput	System.IO.Stream ()
-System.Console	OpenStandardOutput	System.IO.Stream (System.Int32)
-System.Console	SetBufferSize	System.Void (System.Int32, System.Int32)
-System.Console	SetIn	System.Void (System.IO.TextReader)
-System.Console	SetWindowPosition	System.Void (System.Int32, System.Int32)
-System.Console	SetWindowSize	System.Void (System.Int32, System.Int32)
-System.Console	add_CancelKeyPress	System.Void (System.ConsoleCancelEventHandler)
-System.Console	get_CapsLock	System.Boolean ()
-System.Console	get_CursorSize	System.Int32 ()
-System.Console	get_InputEncoding	System.Text.Encoding ()
-System.Console	get_KeyAvailable	System.Boolean ()
-System.Console	get_LargestWindowHeight	System.Int32 ()
-System.Console	get_LargestWindowWidth	System.Int32 ()
-System.Console	get_NumberLock	System.Boolean ()
-System.Console	get_OutputEncoding	System.Text.Encoding ()
-System.Console	get_TreatControlCAsInput	System.Boolean ()
-System.Console	get_WindowLeft	System.Int32 ()
-System.Console	get_WindowTop	System.Int32 ()
-System.Console	remove_CancelKeyPress	System.Void (System.ConsoleCancelEventHandler)
-System.Console	set_BufferHeight	System.Void (System.Int32)
-System.Console	set_BufferWidth	System.Void (System.Int32)
-System.Console	set_CursorSize	System.Void (System.Int32)
-System.Console	set_InputEncoding	System.Void (System.Text.Encoding)
-System.Console	set_OutputEncoding	System.Void (System.Text.Encoding)
-System.Console	set_TreatControlCAsInput	System.Void (System.Boolean)
-System.Console	set_WindowHeight	System.Void (System.Int32)
-System.Console	set_WindowLeft	System.Void (System.Int32)
-System.Console	set_WindowTop	System.Void (System.Int32)
-System.Console	set_WindowWidth	System.Void (System.Int32)
-System.Convert	ChangeType	System.Object (System.Object, System.Type)
-System.Convert	ChangeType	System.Object (System.Object, System.Type, System.IFormatProvider)
-System.Convert	ChangeType	System.Object (System.Object, System.TypeCode)
-System.Convert	ChangeType	System.Object (System.Object, System.TypeCode, System.IFormatProvider)
-System.Convert	GetTypeCode	System.TypeCode (System.Object)
-System.Decimal	.ctor	System.Void (System.Int32[])
-System.Decimal	Equals	System.Boolean (System.Decimal, System.Decimal)
-System.Decimal	FromOACurrency	System.Decimal (System.Int64)
-System.Decimal	GetBits	System.Int32[] (System.Decimal)
-System.Decimal	GetTypeCode	System.TypeCode ()
-System.Decimal	Round	System.Decimal (System.Decimal, System.MidpointRounding)
-System.Decimal	ToByte	System.Byte (System.Decimal)
-System.Decimal	ToInt16	System.Int16 (System.Decimal)
-System.Decimal	ToOACurrency	System.Int64 (System.Decimal)
-System.Decimal	ToSByte	System.SByte (System.Decimal)
-System.Decimal	ToUInt16	System.UInt16 (System.Decimal)
-System.Decimal	op_Decrement	System.Decimal (System.Decimal)
-System.Decimal	op_Explicit	System.Byte (System.Decimal)
-System.Decimal	op_Explicit	System.Char (System.Decimal)
-System.Decimal	op_Explicit	System.Decimal (System.Double)
-System.Decimal	op_Explicit	System.Decimal (System.Single)
-System.Decimal	op_Explicit	System.Int16 (System.Decimal)
-System.Decimal	op_Explicit	System.SByte (System.Decimal)
-System.Decimal	op_Explicit	System.UInt16 (System.Decimal)
-System.Decimal	op_Implicit	System.Decimal (System.Byte)
-System.Decimal	op_Implicit	System.Decimal (System.Char)
-System.Decimal	op_Implicit	System.Decimal (System.Int16)
-System.Decimal	op_Implicit	System.Decimal (System.SByte)
-System.Decimal	op_Implicit	System.Decimal (System.UInt16)
-System.Decimal	op_Increment	System.Decimal (System.Decimal)
-System.Decimal	op_UnaryPlus	System.Decimal (System.Decimal)
-System.Double	GetTypeCode	System.TypeCode ()
-System.Double	op_Equality	System.Boolean (System.Double, System.Double)
-System.Double	op_GreaterThan	System.Boolean (System.Double, System.Double)
-System.Double	op_GreaterThanOrEqual	System.Boolean (System.Double, System.Double)
-System.Double	op_Inequality	System.Boolean (System.Double, System.Double)
-System.Double	op_LessThan	System.Boolean (System.Double, System.Double)
-System.Double	op_LessThanOrEqual	System.Boolean (System.Double, System.Double)
-System.Enum	GetHashCode	System.Int32 ()
-System.Enum	GetTypeCode	System.TypeCode ()
-System.Environment	get_SystemPageSize	System.Int32 ()
-System.Environment	set_CurrentDirectory	System.Void (System.String)
-System.Exception	.ctor	System.Void ()
-System.Exception	GetObjectData	System.Void (System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext)
-System.Exception	set_HelpLink	System.Void (System.String)
-System.Exception	set_Source	System.Void (System.String)
-System.GC	TryStartNoGCRegion	System.Boolean (System.Int64)
-System.GC	TryStartNoGCRegion	System.Boolean (System.Int64, System.Boolean)
-System.GC	TryStartNoGCRegion	System.Boolean (System.Int64, System.Int64)
-System.GC	TryStartNoGCRegion	System.Boolean (System.Int64, System.Int64, System.Boolean)
-System.GC	WaitForFullGCApproach	System.GCNotificationStatus ()
-System.GC	WaitForFullGCApproach	System.GCNotificationStatus (System.Int32)
-System.GC	WaitForFullGCComplete	System.GCNotificationStatus ()
-System.GC	WaitForFullGCComplete	System.GCNotificationStatus (System.Int32)
-System.Guid	.ctor	System.Void (System.Int32, System.Int16, System.Int16, System.Byte[])
-System.Guid	ParseExact	System.Guid (System.String, System.String)
-System.Guid	TryParseExact	System.Boolean (System.String, System.String, System.Guid&)
-System.IO.File	AppendAllLines	System.Void (System.String, System.Collections.Generic.IEnumerable`1<System.String>)
-System.IO.File	AppendAllLines	System.Void (System.String, System.Collections.Generic.IEnumerable`1<System.String>, System.Text.Encoding)
-System.IO.File	AppendText	System.IO.StreamWriter (System.String)
-System.IO.File	Create	System.IO.FileStream (System.String)
-System.IO.File	Create	System.IO.FileStream (System.String, System.Int32)
-System.IO.File	Create	System.IO.FileStream (System.String, System.Int32, System.IO.FileOptions)
-System.IO.File	Create	System.IO.FileStream (System.String, System.Int32, System.IO.FileOptions, System.Security.AccessControl.FileSecurity)
-System.IO.File	CreateText	System.IO.StreamWriter (System.String)
-System.IO.File	Decrypt	System.Void (System.String)
-System.IO.File	Encrypt	System.Void (System.String)
-System.IO.File	GetAccessControl	System.Security.AccessControl.FileSecurity (System.String)
-System.IO.File	GetAccessControl	System.Security.AccessControl.FileSecurity (System.String, System.Security.AccessControl.AccessControlSections)
-System.IO.File	GetCreationTime	System.DateTime (System.String)
-System.IO.File	GetCreationTimeUtc	System.DateTime (System.String)
-System.IO.File	GetLastAccessTime	System.DateTime (System.String)
-System.IO.File	GetLastAccessTimeUtc	System.DateTime (System.String)
-System.IO.File	GetLastWriteTimeUtc	System.DateTime (System.String)
-System.IO.File	Open	System.IO.FileStream (System.String, System.IO.FileMode)
-System.IO.File	Open	System.IO.FileStream (System.String, System.IO.FileMode, System.IO.FileAccess)
-System.IO.File	Open	System.IO.FileStream (System.String, System.IO.FileMode, System.IO.FileAccess, System.IO.FileShare)
-System.IO.File	OpenRead	System.IO.FileStream (System.String)
-System.IO.File	OpenText	System.IO.StreamReader (System.String)
-System.IO.File	OpenWrite	System.IO.FileStream (System.String)
-System.IO.File	ReadLines	System.Collections.Generic.IEnumerable`1<System.String> (System.String)
-System.IO.File	ReadLines	System.Collections.Generic.IEnumerable`1<System.String> (System.String, System.Text.Encoding)
-System.IO.File	Replace	System.Void (System.String, System.String, System.String)
-System.IO.File	Replace	System.Void (System.String, System.String, System.String, System.Boolean)
-System.IO.File	SetAccessControl	System.Void (System.String, System.Security.AccessControl.FileSecurity)
-System.IO.File	SetCreationTime	System.Void (System.String, System.DateTime)
-System.IO.File	SetCreationTimeUtc	System.Void (System.String, System.DateTime)
-System.IO.File	SetLastAccessTime	System.Void (System.String, System.DateTime)
-System.IO.File	SetLastAccessTimeUtc	System.Void (System.String, System.DateTime)
-System.IO.File	SetLastWriteTime	System.Void (System.String, System.DateTime)
-System.IO.File	SetLastWriteTimeUtc	System.Void (System.String, System.DateTime)
-System.IO.FileStream	BeginRead	System.IAsyncResult (System.Byte[], System.Int32, System.Int32, System.AsyncCallback, System.Object)
-System.IO.FileStream	BeginWrite	System.IAsyncResult (System.Byte[], System.Int32, System.Int32, System.AsyncCallback, System.Object)
-System.IO.FileStream	EndRead	System.Int32 (System.IAsyncResult)
-System.IO.FileStream	EndWrite	System.Void (System.IAsyncResult)
-System.IO.FileStream	FlushAsync	System.Threading.Tasks.Task (System.Threading.CancellationToken)
-System.IO.FileStream	GetAccessControl	System.Security.AccessControl.FileSecurity ()
-System.IO.FileStream	Lock	System.Void (System.Int64, System.Int64)
-System.IO.FileStream	ReadAsync	System.Threading.Tasks.Task`1<System.Int32> (System.Byte[], System.Int32, System.Int32, System.Threading.CancellationToken)
-System.IO.FileStream	SetAccessControl	System.Void (System.Security.AccessControl.FileSecurity)
-System.IO.FileStream	Unlock	System.Void (System.Int64, System.Int64)
-System.IO.FileStream	WriteAsync	System.Threading.Tasks.Task (System.Byte[], System.Int32, System.Int32, System.Threading.CancellationToken)
-System.IO.FileStream	get_Handle	System.IntPtr ()
-System.IO.FileStream	get_IsAsync	System.Boolean ()
-System.IO.FileStream	get_Name	System.String ()
-System.IO.FileStream	get_SafeFileHandle	Microsoft.Win32.SafeHandles.SafeFileHandle ()
-System.IO.Path	GetInvalidFileNameChars	System.Char[] ()
-System.IO.Path	GetInvalidPathChars	System.Char[] ()
-System.IO.Path	GetPathRoot	System.String (System.String)
-System.IO.Path	GetRandomFileName	System.String ()
-System.IO.Path	GetTempFileName	System.String ()
-System.IO.Path	IsPathRooted	System.Boolean (System.String)
-System.IO.Stream	BeginRead	System.IAsyncResult (System.Byte[], System.Int32, System.Int32, System.AsyncCallback, System.Object)
-System.IO.Stream	BeginWrite	System.IAsyncResult (System.Byte[], System.Int32, System.Int32, System.AsyncCallback, System.Object)
-System.IO.Stream	CopyToAsync	System.Threading.Tasks.Task (System.IO.Stream)
-System.IO.Stream	CopyToAsync	System.Threading.Tasks.Task (System.IO.Stream, System.Int32)
-System.IO.Stream	CopyToAsync	System.Threading.Tasks.Task (System.IO.Stream, System.Int32, System.Threading.CancellationToken)
-System.IO.Stream	EndRead	System.Int32 (System.IAsyncResult)
-System.IO.Stream	EndWrite	System.Void (System.IAsyncResult)
-System.IO.Stream	FlushAsync	System.Threading.Tasks.Task ()
-System.IO.Stream	FlushAsync	System.Threading.Tasks.Task (System.Threading.CancellationToken)
-System.IO.Stream	ReadAsync	System.Threading.Tasks.Task`1<System.Int32> (System.Byte[], System.Int32, System.Int32)
-System.IO.Stream	ReadAsync	System.Threading.Tasks.Task`1<System.Int32> (System.Byte[], System.Int32, System.Int32, System.Threading.CancellationToken)
-System.IO.Stream	Synchronized	System.IO.Stream (System.IO.Stream)
-System.IO.Stream	WriteAsync	System.Threading.Tasks.Task (System.Byte[], System.Int32, System.Int32)
-System.IO.Stream	WriteAsync	System.Threading.Tasks.Task (System.Byte[], System.Int32, System.Int32, System.Threading.CancellationToken)
-System.Int16	GetTypeCode	System.TypeCode ()
-System.Int16	Parse	System.Int16 (System.String)
-System.Int16	Parse	System.Int16 (System.String, System.Globalization.NumberStyles)
-System.Int16	Parse	System.Int16 (System.String, System.Globalization.NumberStyles, System.IFormatProvider)
-System.Int16	Parse	System.Int16 (System.String, System.IFormatProvider)
-System.Int16	TryParse	System.Boolean (System.String, System.Globalization.NumberStyles, System.IFormatProvider, System.Int16&)
-System.Int16	TryParse	System.Boolean (System.String, System.Int16&)
-System.Int32	GetTypeCode	System.TypeCode ()
-System.Int32	Parse	System.Int32 (System.String, System.Globalization.NumberStyles)
-System.Int32	Parse	System.Int32 (System.String, System.Globalization.NumberStyles, System.IFormatProvider)
-System.Int32	Parse	System.Int32 (System.String, System.IFormatProvider)
-System.Int32	TryParse	System.Boolean (System.String, System.Globalization.NumberStyles, System.IFormatProvider, System.Int32&)
-System.Int64	GetTypeCode	System.TypeCode ()
-System.Int64	Parse	System.Int64 (System.String, System.Globalization.NumberStyles)
-System.Int64	Parse	System.Int64 (System.String, System.Globalization.NumberStyles, System.IFormatProvider)
-System.Int64	Parse	System.Int64 (System.String, System.IFormatProvider)
-System.Int64	TryParse	System.Boolean (System.String, System.Globalization.NumberStyles, System.IFormatProvider, System.Int64&)
-System.Nullable`1	op_Explicit	!0 (System.Nullable`1<!0>)
-System.Nullable`1	op_Implicit	System.Nullable`1<!0> (!0)
-System.Object	.ctor	System.Void ()
-System.SByte	GetTypeCode	System.TypeCode ()
-System.SByte	Parse	System.SByte (System.String)
-System.SByte	Parse	System.SByte (System.String, System.Globalization.NumberStyles)
-System.SByte	Parse	System.SByte (System.String, System.Globalization.NumberStyles, System.IFormatProvider)
-System.SByte	Parse	System.SByte (System.String, System.IFormatProvider)
-System.SByte	TryParse	System.Boolean (System.String, System.Globalization.NumberStyles, System.IFormatProvider, System.SByte&)
-System.SByte	TryParse	System.Boolean (System.String, System.SByte&)
-System.Single	GetTypeCode	System.TypeCode ()
-System.Single	op_Equality	System.Boolean (System.Single, System.Single)
-System.Single	op_GreaterThan	System.Boolean (System.Single, System.Single)
-System.Single	op_GreaterThanOrEqual	System.Boolean (System.Single, System.Single)
-System.Single	op_Inequality	System.Boolean (System.Single, System.Single)
-System.Single	op_LessThan	System.Boolean (System.Single, System.Single)
-System.Single	op_LessThanOrEqual	System.Boolean (System.Single, System.Single)
-System.String	EndsWith	System.Boolean (System.String, System.Boolean, System.Globalization.CultureInfo)
-System.String	GetEnumerator	System.CharEnumerator ()
-System.String	GetTypeCode	System.TypeCode ()
-System.String	StartsWith	System.Boolean (System.String, System.Boolean, System.Globalization.CultureInfo)
-System.Text.Encoding	GetDecoder	System.Text.Decoder ()
-System.Text.Encoding	GetEncoder	System.Text.Encoder ()
-System.Text.Encoding	GetEncoding	System.Text.Encoding (System.Int32, System.Text.EncoderFallback, System.Text.DecoderFallback)
-System.Text.Encoding	GetEncoding	System.Text.Encoding (System.String, System.Text.EncoderFallback, System.Text.DecoderFallback)
-System.Text.Encoding	GetEncodings	System.Text.EncodingInfo[] ()
-System.Text.Encoding	RegisterProvider	System.Void (System.Text.EncodingProvider)
-System.Text.Encoding	get_DecoderFallback	System.Text.DecoderFallback ()
-System.Text.Encoding	get_EncoderFallback	System.Text.EncoderFallback ()
-System.Text.Encoding	set_DecoderFallback	System.Void (System.Text.DecoderFallback)
-System.Text.Encoding	set_EncoderFallback	System.Void (System.Text.EncoderFallback)
-System.Threading.Monitor	IsEntered	System.Boolean (System.Object)
-System.Threading.Monitor	TryEnter	System.Void (System.Object, System.TimeSpan, System.Boolean&)
-System.Threading.Monitor	Wait	System.Boolean (System.Object, System.TimeSpan, System.Boolean)
-System.Threading.Thread	Abort	System.Void ()
-System.Threading.Thread	Abort	System.Void (System.Object)
-System.Threading.Thread	AllocateDataSlot	System.LocalDataStoreSlot ()
-System.Threading.Thread	AllocateNamedDataSlot	System.LocalDataStoreSlot (System.String)
-System.Threading.Thread	FreeNamedDataSlot	System.Void (System.String)
-System.Threading.Thread	GetCompressedStack	System.Threading.CompressedStack ()
-System.Threading.Thread	GetData	System.Object (System.LocalDataStoreSlot)
-System.Threading.Thread	GetDomain	System.AppDomain ()
-System.Threading.Thread	GetDomainID	System.Int32 ()
-System.Threading.Thread	GetHashCode	System.Int32 ()
-System.Threading.Thread	GetNamedDataSlot	System.LocalDataStoreSlot (System.String)
-System.Threading.Thread	Join	System.Boolean (System.TimeSpan)
-System.Threading.Thread	ResetAbort	System.Void ()
-System.Threading.Thread	Resume	System.Void ()
-System.Threading.Thread	SetCompressedStack	System.Void (System.Threading.CompressedStack)
-System.Threading.Thread	SetData	System.Void (System.LocalDataStoreSlot, System.Object)
-System.Threading.Thread	Suspend	System.Void ()
-System.Threading.Thread	get_ApartmentState	System.Threading.ApartmentState ()
-System.Threading.Thread	get_CurrentContext	System.Runtime.Remoting.Contexts.Context ()
-System.Threading.Thread	get_CurrentCulture	System.Globalization.CultureInfo ()
-System.Threading.Thread	get_CurrentPrincipal	System.Security.Principal.IPrincipal ()
-System.Threading.Thread	get_CurrentUICulture	System.Globalization.CultureInfo ()
-System.Threading.Thread	get_ExecutionContext	System.Threading.ExecutionContext ()
-System.Threading.Thread	set_ApartmentState	System.Void (System.Threading.ApartmentState)
-System.Threading.Thread	set_CurrentCulture	System.Void (System.Globalization.CultureInfo)
-System.Threading.Thread	set_CurrentPrincipal	System.Void (System.Security.Principal.IPrincipal)
-System.Threading.Thread	set_CurrentUICulture	System.Void (System.Globalization.CultureInfo)
-System.TimeSpan	Parse	System.TimeSpan (System.String, System.IFormatProvider)
-System.TimeSpan	ParseExact	System.TimeSpan (System.String, System.String, System.IFormatProvider)
-System.TimeSpan	ParseExact	System.TimeSpan (System.String, System.String, System.IFormatProvider, System.Globalization.TimeSpanStyles)
-System.TimeSpan	ParseExact	System.TimeSpan (System.String, System.String[], System.IFormatProvider)
-System.TimeSpan	ParseExact	System.TimeSpan (System.String, System.String[], System.IFormatProvider, System.Globalization.TimeSpanStyles)
-System.TimeSpan	TryParse	System.Boolean (System.String, System.IFormatProvider, System.TimeSpan&)
-System.TimeSpan	TryParseExact	System.Boolean (System.String, System.String, System.IFormatProvider, System.Globalization.TimeSpanStyles, System.TimeSpan&)
-System.TimeSpan	TryParseExact	System.Boolean (System.String, System.String, System.IFormatProvider, System.TimeSpan&)
-System.TimeSpan	TryParseExact	System.Boolean (System.String, System.String[], System.IFormatProvider, System.Globalization.TimeSpanStyles, System.TimeSpan&)
-System.TimeSpan	TryParseExact	System.Boolean (System.String, System.String[], System.IFormatProvider, System.TimeSpan&)
-System.TimeSpan	op_UnaryPlus	System.TimeSpan (System.TimeSpan)
-System.Tuple	Create	System.Tuple`1<!!0> (!!0)
-System.Tuple	Create	System.Tuple`2<!!0, !!1> (!!0, !!1)
-System.Tuple	Create	System.Tuple`3<!!0, !!1, !!2> (!!0, !!1, !!2)
-System.Tuple	Create	System.Tuple`4<!!0, !!1, !!2, !!3> (!!0, !!1, !!2, !!3)
-System.Tuple	Create	System.Tuple`5<!!0, !!1, !!2, !!3, !!4> (!!0, !!1, !!2, !!3, !!4)
-System.Tuple	Create	System.Tuple`6<!!0, !!1, !!2, !!3, !!4, !!5> (!!0, !!1, !!2, !!3, !!4, !!5)
-System.Tuple	Create	System.Tuple`7<!!0, !!1, !!2, !!3, !!4, !!5, !!6> (!!0, !!1, !!2, !!3, !!4, !!5, !!6)
-System.Tuple	Create	System.Tuple`8<!!0, !!1, !!2, !!3, !!4, !!5, !!6, System.Tuple`1<!!7>> (!!0, !!1, !!2, !!3, !!4, !!5, !!6, !!7)
-System.Type	FindInterfaces	System.Type[] (System.Reflection.TypeFilter, System.Object)
-System.Type	FindMembers	System.Reflection.MemberInfo[] (System.Reflection.MemberTypes, System.Reflection.BindingFlags, System.Reflection.MemberFilter, System.Object)
-System.Type	GetDefaultMembers	System.Reflection.MemberInfo[] ()
-System.Type	GetGenericParameterConstraints	System.Type[] ()
-System.Type	GetHashCode	System.Int32 ()
-System.Type	GetInterfaceMap	System.Reflection.InterfaceMapping (System.Type)
-System.Type	GetTypeArray	System.Type[] (System.Object[])
-System.Type	GetTypeHandle	System.RuntimeTypeHandle (System.Object)
-System.Type	IsEnumDefined	System.Boolean (System.Object)
-System.Type	IsEquivalentTo	System.Boolean (System.Type)
-System.Type	ReflectionOnlyGetType	System.Type (System.String, System.Boolean, System.Boolean)
-System.Type	ToString	System.String ()
-System.Type	get_DeclaringMethod	System.Reflection.MethodBase ()
-System.Type	get_DeclaringType	System.Type ()
-System.Type	get_DefaultBinder	System.Reflection.Binder ()
-System.Type	get_GUID	System.Guid ()
-System.Type	get_GenericParameterAttributes	System.Reflection.GenericParameterAttributes ()
-System.Type	get_GenericParameterPosition	System.Int32 ()
-System.Type	get_GenericTypeArguments	System.Type[] ()
-System.Type	get_IsAnsiClass	System.Boolean ()
-System.Type	get_IsAutoClass	System.Boolean ()
-System.Type	get_IsAutoLayout	System.Boolean ()
-System.Type	get_IsByRef	System.Boolean ()
-System.Type	get_IsCOMObject	System.Boolean ()
-System.Type	get_IsContextful	System.Boolean ()
-System.Type	get_IsExplicitLayout	System.Boolean ()
-System.Type	get_IsGenericParameter	System.Boolean ()
-System.Type	get_IsImport	System.Boolean ()
-System.Type	get_IsLayoutSequential	System.Boolean ()
-System.Type	get_IsMarshalByRef	System.Boolean ()
-System.Type	get_IsNestedAssembly	System.Boolean ()
-System.Type	get_IsNestedFamANDAssem	System.Boolean ()
-System.Type	get_IsNestedFamORAssem	System.Boolean ()
-System.Type	get_IsNestedFamily	System.Boolean ()
-System.Type	get_IsNotPublic	System.Boolean ()
-System.Type	get_IsPointer	System.Boolean ()
-System.Type	get_IsSecurityCritical	System.Boolean ()
-System.Type	get_IsSecuritySafeCritical	System.Boolean ()
-System.Type	get_IsSecurityTransparent	System.Boolean ()
-System.Type	get_IsSerializable	System.Boolean ()
-System.Type	get_IsSpecialName	System.Boolean ()
-System.Type	get_IsUnicodeClass	System.Boolean ()
-System.Type	get_MemberType	System.Reflection.MemberTypes ()
-System.Type	get_ReflectedType	System.Type ()
-System.Type	get_StructLayoutAttribute	System.Runtime.InteropServices.StructLayoutAttribute ()
-System.Type	get_TypeInitializer	System.Reflection.ConstructorInfo ()
-System.Type	get_UnderlyingSystemType	System.Type ()
-System.UInt16	GetTypeCode	System.TypeCode ()
-System.UInt16	Parse	System.UInt16 (System.String)
-System.UInt16	Parse	System.UInt16 (System.String, System.Globalization.NumberStyles)
-System.UInt16	Parse	System.UInt16 (System.String, System.Globalization.NumberStyles, System.IFormatProvider)
-System.UInt16	Parse	System.UInt16 (System.String, System.IFormatProvider)
-System.UInt16	TryParse	System.Boolean (System.String, System.Globalization.NumberStyles, System.IFormatProvider, System.UInt16&)
-System.UInt16	TryParse	System.Boolean (System.String, System.UInt16&)
-System.UInt32	GetTypeCode	System.TypeCode ()
-System.UInt32	Parse	System.UInt32 (System.String)
-System.UInt32	Parse	System.UInt32 (System.String, System.Globalization.NumberStyles)
-System.UInt32	Parse	System.UInt32 (System.String, System.Globalization.NumberStyles, System.IFormatProvider)
-System.UInt32	Parse	System.UInt32 (System.String, System.IFormatProvider)
-System.UInt32	TryParse	System.Boolean (System.String, System.Globalization.NumberStyles, System.IFormatProvider, System.UInt32&)
-System.UInt32	TryParse	System.Boolean (System.String, System.UInt32&)
-System.UInt64	GetTypeCode	System.TypeCode ()
-System.UInt64	Parse	System.UInt64 (System.String)
-System.UInt64	Parse	System.UInt64 (System.String, System.Globalization.NumberStyles)
-System.UInt64	Parse	System.UInt64 (System.String, System.Globalization.NumberStyles, System.IFormatProvider)
-System.UInt64	Parse	System.UInt64 (System.String, System.IFormatProvider)
-System.UInt64	TryParse	System.Boolean (System.String, System.Globalization.NumberStyles, System.IFormatProvider, System.UInt64&)
-System.UInt64	TryParse	System.Boolean (System.String, System.UInt64&)
-System.ValueTuple	CompareTo	System.Int32 (System.ValueTuple)
-System.ValueTuple	Create	System.ValueTuple ()
-System.ValueTuple	Create	System.ValueTuple`1<!!0> (!!0)
-System.ValueTuple	Create	System.ValueTuple`2<!!0, !!1> (!!0, !!1)
-System.ValueTuple	Create	System.ValueTuple`3<!!0, !!1, !!2> (!!0, !!1, !!2)
-System.ValueTuple	Create	System.ValueTuple`4<!!0, !!1, !!2, !!3> (!!0, !!1, !!2, !!3)
-System.ValueTuple	Create	System.ValueTuple`5<!!0, !!1, !!2, !!3, !!4> (!!0, !!1, !!2, !!3, !!4)
-System.ValueTuple	Create	System.ValueTuple`6<!!0, !!1, !!2, !!3, !!4, !!5> (!!0, !!1, !!2, !!3, !!4, !!5)
-System.ValueTuple	Create	System.ValueTuple`7<!!0, !!1, !!2, !!3, !!4, !!5, !!6> (!!0, !!1, !!2, !!3, !!4, !!5, !!6)
-System.ValueTuple	Create	System.ValueTuple`8<!!0, !!1, !!2, !!3, !!4, !!5, !!6, System.ValueTuple`1<!!7>> (!!0, !!1, !!2, !!3, !!4, !!5, !!6, !!7)
-System.ValueTuple	Equals	System.Boolean (System.Object)
-System.ValueTuple	Equals	System.Boolean (System.ValueTuple)
-System.ValueTuple	GetHashCode	System.Int32 ()
-System.ValueTuple	ToString	System.String ()
+Microsoft.Win32.SafeHandles.SafeFileHandle	.ctor	System.Void (System.IntPtr, System.Boolean)	publicapi	unmapped
+System.Action	BeginInvoke	System.IAsyncResult (System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Action	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Action`1	BeginInvoke	System.IAsyncResult (!0, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Action`1	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Action`1	Invoke	System.Void (!0)	publicapi	unmapped
+System.Action`2	BeginInvoke	System.IAsyncResult (!0, !1, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Action`2	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Action`2	Invoke	System.Void (!0, !1)	publicapi	unmapped
+System.Action`3	BeginInvoke	System.IAsyncResult (!0, !1, !2, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Action`3	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Action`3	Invoke	System.Void (!0, !1, !2)	publicapi	unmapped
+System.Action`4	BeginInvoke	System.IAsyncResult (!0, !1, !2, !3, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Action`4	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Action`4	Invoke	System.Void (!0, !1, !2, !3)	publicapi	unmapped
+System.Action`5	BeginInvoke	System.IAsyncResult (!0, !1, !2, !3, !4, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Action`5	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Action`5	Invoke	System.Void (!0, !1, !2, !3, !4)	publicapi	unmapped
+System.Action`6	BeginInvoke	System.IAsyncResult (!0, !1, !2, !3, !4, !5, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Action`6	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Action`6	Invoke	System.Void (!0, !1, !2, !3, !4, !5)	publicapi	unmapped
+System.Action`7	BeginInvoke	System.IAsyncResult (!0, !1, !2, !3, !4, !5, !6, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Action`7	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Action`7	Invoke	System.Void (!0, !1, !2, !3, !4, !5, !6)	publicapi	unmapped
+System.Action`8	BeginInvoke	System.IAsyncResult (!0, !1, !2, !3, !4, !5, !6, !7, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Action`8	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Action`8	Invoke	System.Void (!0, !1, !2, !3, !4, !5, !6, !7)	publicapi	unmapped
+System.AppDomainInitializer	BeginInvoke	System.IAsyncResult (System.String[], System.AsyncCallback, System.Object)	publicapi	unmapped
+System.AppDomainInitializer	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.AppDomainInitializer	Invoke	System.Void (System.String[])	publicapi	unmapped
+System.AssemblyLoadEventHandler	BeginInvoke	System.IAsyncResult (System.Object, System.AssemblyLoadEventArgs, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.AssemblyLoadEventHandler	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.AssemblyLoadEventHandler	Invoke	System.Void (System.Object, System.AssemblyLoadEventArgs)	publicapi	unmapped
+System.AsyncCallback	BeginInvoke	System.IAsyncResult (System.IAsyncResult, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.AsyncCallback	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.AsyncCallback	Invoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Collections.Comparer	.ctor	System.Void (System.Globalization.CultureInfo)	publicapi	unmapped
+System.Collections.Comparer	GetObjectData	System.Void (System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext)	publicapi	unmapped
+System.Collections.Generic.Dictionary`2+KeyCollection	.ctor	System.Void (System.Collections.Generic.Dictionary`2<!0, !1>)	publicapi	unmapped
+System.Collections.Generic.Dictionary`2+KeyCollection	CopyTo	System.Void (!0[], System.Int32)	publicapi	unmapped
+System.Collections.Generic.Dictionary`2+ValueCollection	.ctor	System.Void (System.Collections.Generic.Dictionary`2<!0, !1>)	publicapi	unmapped
+System.Collections.Generic.Dictionary`2+ValueCollection	CopyTo	System.Void (!1[], System.Int32)	publicapi	unmapped
+System.Collections.Generic.ICollection`1	Add	System.Void (!0)	publicapi	unmapped
+System.Collections.Generic.ICollection`1	Clear	System.Void ()	publicapi	unmapped
+System.Collections.Generic.ICollection`1	Contains	System.Boolean (!0)	publicapi	unmapped
+System.Collections.Generic.ICollection`1	CopyTo	System.Void (!0[], System.Int32)	publicapi	unmapped
+System.Collections.Generic.ICollection`1	Remove	System.Boolean (!0)	publicapi	unmapped
+System.Collections.Generic.ICollection`1	get_Count	System.Int32 ()	publicapi	unmapped
+System.Collections.Generic.ICollection`1	get_IsReadOnly	System.Boolean ()	publicapi	unmapped
+System.Collections.Generic.IComparer`1	Compare	System.Int32 (!0, !0)	publicapi	unmapped
+System.Collections.Generic.IDictionary`2	Add	System.Void (!0, !1)	publicapi	unmapped
+System.Collections.Generic.IDictionary`2	ContainsKey	System.Boolean (!0)	publicapi	unmapped
+System.Collections.Generic.IDictionary`2	Remove	System.Boolean (!0)	publicapi	unmapped
+System.Collections.Generic.IDictionary`2	TryGetValue	System.Boolean (!0, !1&)	publicapi	unmapped
+System.Collections.Generic.IDictionary`2	get_Item	!1 (!0)	publicapi	unmapped
+System.Collections.Generic.IDictionary`2	get_Keys	System.Collections.Generic.ICollection`1<!0> ()	publicapi	unmapped
+System.Collections.Generic.IDictionary`2	get_Values	System.Collections.Generic.ICollection`1<!1> ()	publicapi	unmapped
+System.Collections.Generic.IDictionary`2	set_Item	System.Void (!0, !1)	publicapi	unmapped
+System.Collections.Generic.IEqualityComparer`1	Equals	System.Boolean (!0, !0)	publicapi	unmapped
+System.Collections.Generic.IEqualityComparer`1	GetHashCode	System.Int32 (!0)	publicapi	unmapped
+System.Collections.Generic.IList`1	IndexOf	System.Int32 (!0)	publicapi	unmapped
+System.Collections.Generic.IList`1	Insert	System.Void (System.Int32, !0)	publicapi	unmapped
+System.Collections.Generic.IList`1	RemoveAt	System.Void (System.Int32)	publicapi	unmapped
+System.Collections.Generic.IList`1	get_Item	!0 (System.Int32)	publicapi	unmapped
+System.Collections.Generic.IList`1	set_Item	System.Void (System.Int32, !0)	publicapi	unmapped
+System.Collections.Generic.IReadOnlyDictionary`2	ContainsKey	System.Boolean (!0)	publicapi	unmapped
+System.Collections.Generic.IReadOnlyDictionary`2	TryGetValue	System.Boolean (!0, !1&)	publicapi	unmapped
+System.Collections.Generic.IReadOnlyDictionary`2	get_Item	!1 (!0)	publicapi	unmapped
+System.Collections.Generic.IReadOnlyDictionary`2	get_Keys	System.Collections.Generic.IEnumerable`1<!0> ()	publicapi	unmapped
+System.Collections.Generic.IReadOnlyDictionary`2	get_Values	System.Collections.Generic.IEnumerable`1<!1> ()	publicapi	unmapped
+System.Collections.Generic.KeyValuePair`2	.ctor	System.Void (!0, !1)	publicapi	unmapped
+System.Collections.Generic.KeyValuePair`2	ToString	System.String ()	publicapi	unmapped
+System.Collections.Generic.List`1+Enumerator	Dispose	System.Void ()	publicapi	unmapped
+System.Collections.ICollection	CopyTo	System.Void (System.Array, System.Int32)	publicapi	unmapped
+System.Collections.ICollection	get_Count	System.Int32 ()	publicapi	unmapped
+System.Collections.ICollection	get_IsSynchronized	System.Boolean ()	publicapi	unmapped
+System.Collections.ICollection	get_SyncRoot	System.Object ()	publicapi	unmapped
+System.Collections.IComparer	Compare	System.Int32 (System.Object, System.Object)	publicapi	unmapped
+System.Collections.IDictionaryEnumerator	get_Entry	System.Collections.DictionaryEntry ()	publicapi	unmapped
+System.Collections.IDictionaryEnumerator	get_Key	System.Object ()	publicapi	unmapped
+System.Collections.IDictionaryEnumerator	get_Value	System.Object ()	publicapi	unmapped
+System.Collections.IStructuralEquatable	GetHashCode	System.Int32 (System.Collections.IEqualityComparer)	publicapi	unmapped
+System.Collections.ObjectModel.ReadOnlyCollection`1	.ctor	System.Void (System.Collections.Generic.IList`1<!0>)	publicapi	unmapped
+System.Comparison`1	BeginInvoke	System.IAsyncResult (!0, !0, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Comparison`1	EndInvoke	System.Int32 (System.IAsyncResult)	publicapi	unmapped
+System.Comparison`1	Invoke	System.Int32 (!0, !0)	publicapi	unmapped
+System.ConsoleCancelEventHandler	BeginInvoke	System.IAsyncResult (System.Object, System.ConsoleCancelEventArgs, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.ConsoleCancelEventHandler	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.ConsoleCancelEventHandler	Invoke	System.Void (System.Object, System.ConsoleCancelEventArgs)	publicapi	unmapped
+System.Converter`2	BeginInvoke	System.IAsyncResult (!0, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Converter`2	EndInvoke	!1 (System.IAsyncResult)	publicapi	unmapped
+System.Converter`2	Invoke	!1 (!0)	publicapi	unmapped
+System.CrossAppDomainDelegate	BeginInvoke	System.IAsyncResult (System.AsyncCallback, System.Object)	publicapi	unmapped
+System.CrossAppDomainDelegate	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.CrossAppDomainDelegate	Invoke	System.Void ()	publicapi	unmapped
+System.Delegate	Clone	System.Object ()	publicapi	unmapped
+System.Delegate	GetHashCode	System.Int32 ()	publicapi	unmapped
+System.Delegate	GetObjectData	System.Void (System.Runtime.Serialization.SerializationInfo, System.Runtime.Serialization.StreamingContext)	publicapi	unmapped
+System.EventHandler	BeginInvoke	System.IAsyncResult (System.Object, System.EventArgs, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.EventHandler	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.EventHandler	Invoke	System.Void (System.Object, System.EventArgs)	publicapi	unmapped
+System.EventHandler`1	BeginInvoke	System.IAsyncResult (System.Object, !0, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.EventHandler`1	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.EventHandler`1	Invoke	System.Void (System.Object, !0)	publicapi	unmapped
+System.Func`1	BeginInvoke	System.IAsyncResult (System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Func`1	EndInvoke	!0 (System.IAsyncResult)	publicapi	unmapped
+System.Func`1	Invoke	!0 ()	publicapi	unmapped
+System.Func`2	BeginInvoke	System.IAsyncResult (!0, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Func`2	EndInvoke	!1 (System.IAsyncResult)	publicapi	unmapped
+System.Func`2	Invoke	!1 (!0)	publicapi	unmapped
+System.Func`3	BeginInvoke	System.IAsyncResult (!0, !1, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Func`3	EndInvoke	!2 (System.IAsyncResult)	publicapi	unmapped
+System.Func`3	Invoke	!2 (!0, !1)	publicapi	unmapped
+System.Func`4	BeginInvoke	System.IAsyncResult (!0, !1, !2, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Func`4	EndInvoke	!3 (System.IAsyncResult)	publicapi	unmapped
+System.Func`4	Invoke	!3 (!0, !1, !2)	publicapi	unmapped
+System.Func`5	BeginInvoke	System.IAsyncResult (!0, !1, !2, !3, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Func`5	EndInvoke	!4 (System.IAsyncResult)	publicapi	unmapped
+System.Func`5	Invoke	!4 (!0, !1, !2, !3)	publicapi	unmapped
+System.Func`6	BeginInvoke	System.IAsyncResult (!0, !1, !2, !3, !4, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Func`6	EndInvoke	!5 (System.IAsyncResult)	publicapi	unmapped
+System.Func`6	Invoke	!5 (!0, !1, !2, !3, !4)	publicapi	unmapped
+System.Func`7	BeginInvoke	System.IAsyncResult (!0, !1, !2, !3, !4, !5, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Func`7	EndInvoke	!6 (System.IAsyncResult)	publicapi	unmapped
+System.Func`7	Invoke	!6 (!0, !1, !2, !3, !4, !5)	publicapi	unmapped
+System.Func`8	BeginInvoke	System.IAsyncResult (!0, !1, !2, !3, !4, !5, !6, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Func`8	EndInvoke	!7 (System.IAsyncResult)	publicapi	unmapped
+System.Func`8	Invoke	!7 (!0, !1, !2, !3, !4, !5, !6)	publicapi	unmapped
+System.Func`9	BeginInvoke	System.IAsyncResult (!0, !1, !2, !3, !4, !5, !6, !7, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Func`9	EndInvoke	!8 (System.IAsyncResult)	publicapi	unmapped
+System.Func`9	Invoke	!8 (!0, !1, !2, !3, !4, !5, !6, !7)	publicapi	unmapped
+System.IFormatProvider	GetFormat	System.Object (System.Type)	publicapi	unmapped
+System.IFormattable	ToString	System.String (System.String, System.IFormatProvider)	publicapi	unmapped
+System.IO.BinaryWriter	Seek	System.Int64 (System.Int32, System.IO.SeekOrigin)	publicapi	unmapped
+System.IO.StreamReader	ReadAsync	System.Threading.Tasks.Task`1<System.Int32> (System.Char[], System.Int32, System.Int32)	publicapi	unmapped
+System.Predicate`1	BeginInvoke	System.IAsyncResult (!0, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Predicate`1	EndInvoke	System.Boolean (System.IAsyncResult)	publicapi	unmapped
+System.Predicate`1	Invoke	System.Boolean (!0)	publicapi	unmapped
+System.Reflection.MemberFilter	BeginInvoke	System.IAsyncResult (System.Reflection.MemberInfo, System.Object, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Reflection.MemberFilter	EndInvoke	System.Boolean (System.IAsyncResult)	publicapi	unmapped
+System.Reflection.MemberFilter	Invoke	System.Boolean (System.Reflection.MemberInfo, System.Object)	publicapi	unmapped
+System.Reflection.MemberInfo	GetCustomAttributesData	System.Collections.Generic.IList`1<System.Reflection.CustomAttributeData> ()	publicapi	unmapped
+System.Reflection.MemberInfo	get_CustomAttributes	System.Collections.Generic.IEnumerable`1<System.Reflection.CustomAttributeData> ()	publicapi	unmapped
+System.Reflection.ModuleResolveEventHandler	BeginInvoke	System.IAsyncResult (System.Object, System.ResolveEventArgs, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Reflection.ModuleResolveEventHandler	EndInvoke	System.Reflection.Module (System.IAsyncResult)	publicapi	unmapped
+System.Reflection.ModuleResolveEventHandler	Invoke	System.Reflection.Module (System.Object, System.ResolveEventArgs)	publicapi	unmapped
+System.Reflection.TypeFilter	BeginInvoke	System.IAsyncResult (System.Type, System.Object, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Reflection.TypeFilter	EndInvoke	System.Boolean (System.IAsyncResult)	publicapi	unmapped
+System.Reflection.TypeFilter	Invoke	System.Boolean (System.Type, System.Object)	publicapi	unmapped
+System.ResolveEventHandler	BeginInvoke	System.IAsyncResult (System.Object, System.ResolveEventArgs, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.ResolveEventHandler	EndInvoke	System.Reflection.Assembly (System.IAsyncResult)	publicapi	unmapped
+System.ResolveEventHandler	Invoke	System.Reflection.Assembly (System.Object, System.ResolveEventArgs)	publicapi	unmapped
+System.Resources.ResourceManager	.ctor	System.Void (System.String, System.Reflection.Assembly, System.Type)	publicapi	unmapped
+System.Resources.ResourceManager	.ctor	System.Void (System.Type)	publicapi	unmapped
+System.Runtime.CompilerServices.AsyncTaskMethodBuilder	AwaitOnCompleted	System.Void (!!0&, !!1&)	publicapi	unmapped
+System.Runtime.CompilerServices.AsyncTaskMethodBuilder	SetResult	System.Void ()	publicapi	unmapped
+System.Runtime.CompilerServices.AsyncTaskMethodBuilder	Start	System.Void (!!0&)	publicapi	unmapped
+System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1	AwaitOnCompleted	System.Void (!!0&, !!1&)	publicapi	unmapped
+System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1	Start	System.Void (!!0&)	publicapi	unmapped
+System.Runtime.CompilerServices.ConditionalWeakTable`2	.ctor	System.Void ()	publicapi	unmapped
+System.Runtime.CompilerServices.ConditionalWeakTable`2	Add	System.Void (!0, !1)	publicapi	unmapped
+System.Runtime.CompilerServices.ConditionalWeakTable`2	GetOrCreateValue	!1 (!0)	publicapi	unmapped
+System.Runtime.CompilerServices.ConditionalWeakTable`2	GetValue	!1 (!0, System.Runtime.CompilerServices.ConditionalWeakTable`2+CreateValueCallback<!0, !1>)	publicapi	unmapped
+System.Runtime.CompilerServices.ConditionalWeakTable`2	Remove	System.Boolean (!0)	publicapi	unmapped
+System.Runtime.CompilerServices.ConditionalWeakTable`2	TryGetValue	System.Boolean (!0, !1&)	publicapi	unmapped
+System.Runtime.CompilerServices.ConditionalWeakTable`2+CreateValueCallback	BeginInvoke	System.IAsyncResult (!0, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Runtime.CompilerServices.ConditionalWeakTable`2+CreateValueCallback	EndInvoke	!1 (System.IAsyncResult)	publicapi	unmapped
+System.Runtime.CompilerServices.ConditionalWeakTable`2+CreateValueCallback	Invoke	!1 (!0)	publicapi	unmapped
+System.Runtime.CompilerServices.ConfiguredTaskAwaitable+ConfiguredTaskAwaiter	GetResult	System.Void ()	publicapi	unmapped
+System.Runtime.CompilerServices.ConfiguredTaskAwaitable+ConfiguredTaskAwaiter	OnCompleted	System.Void (System.Action)	publicapi	unmapped
+System.Runtime.CompilerServices.ConfiguredTaskAwaitable+ConfiguredTaskAwaiter	UnsafeOnCompleted	System.Void (System.Action)	publicapi	unmapped
+System.Runtime.CompilerServices.ConfiguredTaskAwaitable+ConfiguredTaskAwaiter	get_IsCompleted	System.Boolean ()	publicapi	unmapped
+System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1+ConfiguredTaskAwaiter	GetResult	!0 ()	publicapi	unmapped
+System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1+ConfiguredTaskAwaiter	OnCompleted	System.Void (System.Action)	publicapi	unmapped
+System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1+ConfiguredTaskAwaiter	UnsafeOnCompleted	System.Void (System.Action)	publicapi	unmapped
+System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1+ConfiguredTaskAwaiter	get_IsCompleted	System.Boolean ()	publicapi	unmapped
+System.Runtime.CompilerServices.RuntimeHelpers+CleanupCode	BeginInvoke	System.IAsyncResult (System.Object, System.Boolean, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Runtime.CompilerServices.RuntimeHelpers+CleanupCode	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Runtime.CompilerServices.RuntimeHelpers+CleanupCode	Invoke	System.Void (System.Object, System.Boolean)	publicapi	unmapped
+System.Runtime.CompilerServices.RuntimeHelpers+TryCode	BeginInvoke	System.IAsyncResult (System.Object, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Runtime.CompilerServices.RuntimeHelpers+TryCode	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Runtime.CompilerServices.RuntimeHelpers+TryCode	Invoke	System.Void (System.Object)	publicapi	unmapped
+System.Runtime.CompilerServices.TaskAwaiter	GetResult	System.Void ()	publicapi	unmapped
+System.Runtime.CompilerServices.TaskAwaiter	OnCompleted	System.Void (System.Action)	publicapi	unmapped
+System.Runtime.CompilerServices.TaskAwaiter	UnsafeOnCompleted	System.Void (System.Action)	publicapi	unmapped
+System.Runtime.CompilerServices.TaskAwaiter	get_IsCompleted	System.Boolean ()	publicapi	unmapped
+System.Runtime.CompilerServices.YieldAwaitable+YieldAwaiter	GetResult	System.Void ()	publicapi	unmapped
+System.Runtime.CompilerServices.YieldAwaitable+YieldAwaiter	OnCompleted	System.Void (System.Action)	publicapi	unmapped
+System.Runtime.CompilerServices.YieldAwaitable+YieldAwaiter	UnsafeOnCompleted	System.Void (System.Action)	publicapi	unmapped
+System.Runtime.CompilerServices.YieldAwaitable+YieldAwaiter	get_IsCompleted	System.Boolean ()	publicapi	unmapped
+System.Runtime.InteropServices.ObjectCreationDelegate	BeginInvoke	System.IAsyncResult (System.IntPtr, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Runtime.InteropServices.ObjectCreationDelegate	EndInvoke	System.IntPtr (System.IAsyncResult)	publicapi	unmapped
+System.Runtime.InteropServices.ObjectCreationDelegate	Invoke	System.IntPtr (System.IntPtr)	publicapi	unmapped
+System.Runtime.InteropServices.SafeHandle	DangerousGetHandle	System.IntPtr ()	publicapi	unmapped
+System.Runtime.Remoting.Contexts.CrossContextDelegate	BeginInvoke	System.IAsyncResult (System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Runtime.Remoting.Contexts.CrossContextDelegate	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Runtime.Remoting.Contexts.CrossContextDelegate	Invoke	System.Void ()	publicapi	unmapped
+System.Runtime.Remoting.Messaging.HeaderHandler	BeginInvoke	System.IAsyncResult (System.Runtime.Remoting.Messaging.Header[], System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Runtime.Remoting.Messaging.HeaderHandler	EndInvoke	System.Object (System.IAsyncResult)	publicapi	unmapped
+System.Runtime.Remoting.Messaging.HeaderHandler	Invoke	System.Object (System.Runtime.Remoting.Messaging.Header[])	publicapi	unmapped
+System.Runtime.Remoting.Messaging.MessageSurrogateFilter	BeginInvoke	System.IAsyncResult (System.String, System.Object, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Runtime.Remoting.Messaging.MessageSurrogateFilter	EndInvoke	System.Boolean (System.IAsyncResult)	publicapi	unmapped
+System.Runtime.Remoting.Messaging.MessageSurrogateFilter	Invoke	System.Boolean (System.String, System.Object)	publicapi	unmapped
+System.Runtime.Versioning.CompatibilitySwitch	GetValue	System.String (System.String)	publicapi	unmapped
+System.Runtime.Versioning.CompatibilitySwitch	IsEnabled	System.Boolean (System.String)	publicapi	unmapped
+System.Security.Cryptography.HMACSHA384	get_ProduceLegacyHmacValues	System.Boolean ()	publicapi	unmapped
+System.Security.Cryptography.HMACSHA384	set_ProduceLegacyHmacValues	System.Void (System.Boolean)	publicapi	unmapped
+System.Security.Cryptography.HMACSHA512	get_ProduceLegacyHmacValues	System.Boolean ()	publicapi	unmapped
+System.Security.Cryptography.HMACSHA512	set_ProduceLegacyHmacValues	System.Void (System.Boolean)	publicapi	unmapped
+System.Security.Cryptography.KeyedHashAlgorithm	get_Key	System.Byte[] ()	publicapi	unmapped
+System.Security.Cryptography.KeyedHashAlgorithm	set_Key	System.Void (System.Byte[])	publicapi	unmapped
+System.Security.Principal.WindowsIdentity	GetCurrent	System.Security.Principal.WindowsIdentity (System.Boolean)	publicapi	unmapped
+System.Security.Principal.WindowsIdentity	GetCurrent	System.Security.Principal.WindowsIdentity (System.Security.Principal.TokenAccessLevels)	publicapi	unmapped
+System.Security.SecurityException	.ctor	System.Void (System.String, System.Object, System.Object, System.Reflection.MethodInfo, System.Object, System.Security.IPermission)	publicapi	unmapped
+System.Security.SecurityException	.ctor	System.Void (System.String, System.Reflection.AssemblyName, System.Security.PermissionSet, System.Security.PermissionSet, System.Reflection.MethodInfo, System.Security.Permissions.SecurityAction, System.Object, System.Security.IPermission, System.Security.Policy.Evidence)	publicapi	unmapped
+System.Threading.ContextCallback	BeginInvoke	System.IAsyncResult (System.Object, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Threading.ContextCallback	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Threading.ContextCallback	Invoke	System.Void (System.Object)	publicapi	unmapped
+System.Threading.IOCompletionCallback	BeginInvoke	System.IAsyncResult (System.UInt32, System.UInt32, System.Threading.NativeOverlapped*, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Threading.IOCompletionCallback	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Threading.IOCompletionCallback	Invoke	System.Void (System.UInt32, System.UInt32, System.Threading.NativeOverlapped*)	publicapi	unmapped
+System.Threading.ParameterizedThreadStart	BeginInvoke	System.IAsyncResult (System.Object, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Threading.ParameterizedThreadStart	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Threading.ParameterizedThreadStart	Invoke	System.Void (System.Object)	publicapi	unmapped
+System.Threading.ReaderWriterLock	AcquireReaderLock	System.Void (System.TimeSpan)	publicapi	unmapped
+System.Threading.ReaderWriterLock	AcquireWriterLock	System.Void (System.TimeSpan)	publicapi	unmapped
+System.Threading.SendOrPostCallback	BeginInvoke	System.IAsyncResult (System.Object, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Threading.SendOrPostCallback	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Threading.SendOrPostCallback	Invoke	System.Void (System.Object)	publicapi	unmapped
+System.Threading.SpinLock	Exit	System.Void (System.Boolean)	publicapi	unmapped
+System.Threading.ThreadStart	BeginInvoke	System.IAsyncResult (System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Threading.ThreadStart	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Threading.ThreadStart	Invoke	System.Void ()	publicapi	unmapped
+System.Threading.Timer	.ctor	System.Void (System.Threading.TimerCallback)	publicapi	unmapped
+System.Threading.Timer	Dispose	System.Boolean (System.Threading.WaitHandle)	publicapi	unmapped
+System.Threading.TimerCallback	BeginInvoke	System.IAsyncResult (System.Object, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Threading.TimerCallback	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Threading.TimerCallback	Invoke	System.Void (System.Object)	publicapi	unmapped
+System.Threading.WaitCallback	BeginInvoke	System.IAsyncResult (System.Object, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Threading.WaitCallback	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Threading.WaitCallback	Invoke	System.Void (System.Object)	publicapi	unmapped
+System.Threading.WaitHandle	WaitOne	System.Boolean (System.Int32, System.Boolean)	publicapi	unmapped
+System.Threading.WaitHandle	WaitOne	System.Boolean (System.TimeSpan, System.Boolean)	publicapi	unmapped
+System.Threading.WaitOrTimerCallback	BeginInvoke	System.IAsyncResult (System.Object, System.Boolean, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.Threading.WaitOrTimerCallback	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.Threading.WaitOrTimerCallback	Invoke	System.Void (System.Object, System.Boolean)	publicapi	unmapped
+System.Tuple	Create	System.Tuple`1<!!0> (!!0)	publicapi	unmapped
+System.Tuple	Create	System.Tuple`2<!!0, !!1> (!!0, !!1)	publicapi	unmapped
+System.Tuple	Create	System.Tuple`3<!!0, !!1, !!2> (!!0, !!1, !!2)	publicapi	unmapped
+System.Tuple	Create	System.Tuple`4<!!0, !!1, !!2, !!3> (!!0, !!1, !!2, !!3)	publicapi	unmapped
+System.Tuple	Create	System.Tuple`5<!!0, !!1, !!2, !!3, !!4> (!!0, !!1, !!2, !!3, !!4)	publicapi	unmapped
+System.Tuple	Create	System.Tuple`6<!!0, !!1, !!2, !!3, !!4, !!5> (!!0, !!1, !!2, !!3, !!4, !!5)	publicapi	unmapped
+System.Tuple	Create	System.Tuple`7<!!0, !!1, !!2, !!3, !!4, !!5, !!6> (!!0, !!1, !!2, !!3, !!4, !!5, !!6)	publicapi	unmapped
+System.Tuple	Create	System.Tuple`8<!!0, !!1, !!2, !!3, !!4, !!5, !!6, System.Tuple`1<!!7>> (!!0, !!1, !!2, !!3, !!4, !!5, !!6, !!7)	publicapi	unmapped
+System.Tuple`2	Equals	System.Boolean (System.Object)	publicapi	unmapped
+System.Tuple`3	Equals	System.Boolean (System.Object)	publicapi	unmapped
+System.Tuple`4	Equals	System.Boolean (System.Object)	publicapi	unmapped
+System.UnhandledExceptionEventHandler	BeginInvoke	System.IAsyncResult (System.Object, System.UnhandledExceptionEventArgs, System.AsyncCallback, System.Object)	publicapi	unmapped
+System.UnhandledExceptionEventHandler	EndInvoke	System.Void (System.IAsyncResult)	publicapi	unmapped
+System.UnhandledExceptionEventHandler	Invoke	System.Void (System.Object, System.UnhandledExceptionEventArgs)	publicapi	unmapped
+System.ValueTuple`1	Equals	System.Boolean (System.Object)	publicapi	unmapped
+System.ValueTuple`2	Equals	System.Boolean (System.Object)	publicapi	unmapped
+System.ValueTuple`3	Equals	System.Boolean (System.Object)	publicapi	unmapped
+System.ValueTuple`4	Equals	System.Boolean (System.Object)	publicapi	unmapped
+System.ValueTuple`5	Equals	System.Boolean (System.Object)	publicapi	unmapped
+System.ValueTuple`6	Equals	System.Boolean (System.Object)	publicapi	unmapped
+System.ValueTuple`7	Equals	System.Boolean (System.Object)	publicapi	unmapped
+System.ValueTuple`8	Equals	System.Boolean (System.Object)	publicapi	unmapped
+System.Collections.Generic.ICollection`1	Add	System.Void (!0)
+System.Collections.Generic.ICollection`1	Clear	System.Void ()
+System.Collections.Generic.ICollection`1	Contains	System.Boolean (!0)
+System.Collections.Generic.ICollection`1	CopyTo	System.Void (!0[], System.Int32)
+System.Collections.Generic.ICollection`1	Remove	System.Boolean (!0)
+System.Collections.Generic.ICollection`1	get_Count	System.Int32 ()
+System.Collections.Generic.ICollection`1	get_IsReadOnly	System.Boolean ()
+System.Collections.Generic.IDictionary`2	Add	System.Void (!0, !1)
+System.Collections.Generic.IDictionary`2	ContainsKey	System.Boolean (!0)
+System.Collections.Generic.IDictionary`2	Remove	System.Boolean (!0)
+System.Collections.Generic.IDictionary`2	TryGetValue	System.Boolean (!0, !1&)
+System.Collections.Generic.IDictionary`2	get_Item	!1 (!0)
+System.Collections.Generic.IDictionary`2	get_Keys	System.Collections.Generic.ICollection`1<!0> ()
+System.Collections.Generic.IDictionary`2	get_Values	System.Collections.Generic.ICollection`1<!1> ()
+System.Collections.Generic.IDictionary`2	set_Item	System.Void (!0, !1)
+System.Collections.Generic.IList`1	IndexOf	System.Int32 (!0)
+System.Collections.Generic.IList`1	Insert	System.Void (System.Int32, !0)
+System.Collections.Generic.IList`1	RemoveAt	System.Void (System.Int32)
+System.Collections.Generic.IList`1	get_Item	!0 (System.Int32)
+System.Collections.Generic.IList`1	set_Item	System.Void (System.Int32, !0)
+System.Collections.Generic.IReadOnlyDictionary`2	ContainsKey	System.Boolean (!0)
+System.Collections.Generic.IReadOnlyDictionary`2	TryGetValue	System.Boolean (!0, !1&)
+System.Collections.Generic.IReadOnlyDictionary`2	get_Item	!1 (!0)
+System.Collections.Generic.IReadOnlyDictionary`2	get_Keys	System.Collections.Generic.IEnumerable`1<!0> ()
+System.Collections.Generic.IReadOnlyDictionary`2	get_Values	System.Collections.Generic.IEnumerable`1<!1> ()

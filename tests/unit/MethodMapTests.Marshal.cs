@@ -356,11 +356,16 @@ public class MethodMapMarshalTests
     }
 
     [Fact]
-    public void Resolve_Marshal_GetFunctionPointerForDelegate_FallsThroughToGeneratedName()
+    public void Resolve_Marshal_GetFunctionPointerForDelegate_IsLoudWhitelist()
     {
-        var m = ResolveMember(Synthesize("System.Runtime.InteropServices", "Marshal", "GetFunctionPointerForDelegate", Sig(Ret(0x11, 0x05), 0x1C)), "GetFunctionPointerForDelegate");
+        // The runtime has no interop-marshaling domain: a dispatch miss must
+        // reject at resolve time, never emit a generated-name phantom that
+        // only fails at C++ link time.
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("System.Runtime.InteropServices", "Marshal", "GetFunctionPointerForDelegate", Sig(Ret(0x11, 0x05), 0x1C)), "GetFunctionPointerForDelegate"));
 
-        Assert.StartsWith("System_Runtime_InteropServices_Marshal_GetFunctionPointerForDelegate_", m.CppName);
+        Assert.Contains("Marshal::GetFunctionPointerForDelegate", ex.Message);
+        Assert.Contains("whitelist", ex.Message);
     }
 
     //--------------------------------------------------------------------------
@@ -548,12 +553,16 @@ public class MethodMapMarshalTests
     // existing LOUD contract.
     //--------------------------------------------------------------------------
     [Fact]
-    public void Resolve_Marshal_GetDelegateForFunctionPointer_NonGenericTypeForm_FallsThrough()
+    public void Resolve_Marshal_GetDelegateForFunctionPointer_NonGenericTypeForm_IsLoudWhitelist()
     {
-        var m = ResolveMember(Synthesize("System.Runtime.InteropServices", "Marshal", "GetDelegateForFunctionPointer",
-            Sig(Ret(0x11, 0x05), 0x18, 0x12, 0x05)), "GetDelegateForFunctionPointer");
+        // No interop-marshaling domain: the Type-object overload must reject at
+        // resolve time, never emit a generated-name phantom.
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("System.Runtime.InteropServices", "Marshal", "GetDelegateForFunctionPointer",
+                Sig(Ret(0x11, 0x05), 0x18, 0x12, 0x05)), "GetDelegateForFunctionPointer"));
 
-        Assert.StartsWith("System_Runtime_InteropServices_Marshal_GetDelegateForFunctionPointer_", m.CppName);
+        Assert.Contains("Marshal::GetDelegateForFunctionPointer", ex.Message);
+        Assert.Contains("whitelist", ex.Message);
     }
 
     //--------------------------------------------------------------------------
@@ -612,12 +621,16 @@ public class MethodMapMarshalTests
     }
 
     [Fact]
-    public void Resolve_Marshal_UnsafeAddrOfPinnedArrayElement_WrongSecondParam_FallsThrough()
+    public void Resolve_Marshal_UnsafeAddrOfPinnedArrayElement_WrongSecondParam_IsLoudWhitelist()
     {
-        var m = ResolveMember(Synthesize("System.Runtime.InteropServices", "Marshal", "UnsafeAddrOfPinnedArrayElement",
-            Sig(Ret(0x11, 0x05), 0x12, 0x05, 0x0E)), "UnsafeAddrOfPinnedArrayElement");
+        // The second parameter must be an int; a string shape is outside the
+        // wired surface and must reject at resolve time (no phantom symbol).
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("System.Runtime.InteropServices", "Marshal", "UnsafeAddrOfPinnedArrayElement",
+                Sig(Ret(0x11, 0x05), 0x12, 0x05, 0x0E)), "UnsafeAddrOfPinnedArrayElement"));
 
-        Assert.StartsWith("System_Runtime_InteropServices_Marshal_UnsafeAddrOfPinnedArrayElement_", m.CppName);
+        Assert.Contains("Marshal::UnsafeAddrOfPinnedArrayElement", ex.Message);
+        Assert.Contains("whitelist", ex.Message);
     }
 
     //--------------------------------------------------------------------------
@@ -652,12 +665,16 @@ public class MethodMapMarshalTests
     }
 
     [Fact]
-    public void Resolve_Marshal_GetHRForException_TwoParams_FallsThrough()
+    public void Resolve_Marshal_GetHRForException_TwoParams_IsLoudWhitelist()
     {
-        var m = ResolveMember(Synthesize("System.Runtime.InteropServices", "Marshal", "GetHRForException",
-            Sig(Ret(0x08), 0x1C, 0x08)), "GetHRForException");
+        // GetHRForException takes exactly one exception argument; an arity-2
+        // shape is outside the wired surface and must reject at resolve time.
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMember(Synthesize("System.Runtime.InteropServices", "Marshal", "GetHRForException",
+                Sig(Ret(0x08), 0x1C, 0x08)), "GetHRForException"));
 
-        Assert.StartsWith("System_Runtime_InteropServices_Marshal_GetHRForException_", m.CppName);
+        Assert.Contains("Marshal::GetHRForException", ex.Message);
+        Assert.Contains("whitelist", ex.Message);
     }
 
     //--------------------------------------------------------------------------

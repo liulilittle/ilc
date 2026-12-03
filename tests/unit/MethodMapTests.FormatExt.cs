@@ -404,6 +404,49 @@ public class MethodMapFormatExtTests
         Assert.Equal(new[] { "", "drop" }, resolved.ParamTypeNames);
     }
 
+    // The boxed primitive IConvertible family (2026-11-28): the same
+    // erased-cast + boxed pattern as ToInt32, routed to the width-specific
+    // _obj dispatch (net48 == Convert.ToX(Object)).
+    [Theory]
+    [InlineData("ToInt64", 0x0A, "il2cpp::runtime::icall_convert_to_int64_obj")]
+    [InlineData("ToDouble", 0x0D, "il2cpp::runtime::icall_convert_to_double_obj")]
+    [InlineData("ToChar", 0x03, "il2cpp::runtime::icall_convert_to_char_obj")]
+    public void Resolve_IConvertible_BoxedConvert_MapsTo_WideObj(string name, byte ret, string cppName)
+    {
+        // sig: ret byte + one object (0x1C) param.
+        var resolved = ResolveMemberTyped(Synthesize("System", "IConvertible", name,
+            new byte[] { 0x00, 0x01, ret, 0x1C }), name, "System.Int64");
+
+        Assert.Equal(cppName, resolved.CppName);
+        Assert.Equal(1, resolved.ParamCount);
+        Assert.Equal(new[] { "", "drop" }, resolved.ParamTypeNames);
+    }
+
+    [Fact]
+    public void Resolve_IConvertible_ToDecimalBoxed_MapsToDecimalObj()
+    {
+        // sig: ret (0x11 VALUETYPE + TypeDefOrRef coded index 0x05) + one
+        // object (0x1C) param.
+        var resolved = ResolveMemberTyped(Synthesize("System", "IConvertible", "ToDecimal",
+            new byte[] { 0x00, 0x01, 0x11, 0x05, 0x1C }), "ToDecimal", "System.Int64");
+
+        Assert.Equal("il2cpp::runtime::icall_convert_to_decimal_obj", resolved.CppName);
+        Assert.Equal(1, resolved.ParamCount);
+        Assert.Equal(new[] { "", "drop" }, resolved.ParamTypeNames);
+    }
+
+    [Fact]
+    public void Resolve_IConvertible_ToInt64Boxed_UserReceiverStaysGap()
+    {
+        // A USER type's IConvertible.ToX is its own code -- never routed to
+        // the primitive boxed dispatch (silent wrong value otherwise).
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ResolveMemberTyped(Synthesize("System", "IConvertible", "ToInt64",
+                new byte[] { 0x00, 0x01, 0x1C, 0x0A }), "ToInt64", "My.Numeric"));
+
+        Assert.Contains("LOUD", ex.Message);
+    }
+
     [Fact]
     public void Resolve_IConvertible_ToStringWithProvider_UntrackedReceiverStaysGap()
     {
@@ -414,7 +457,7 @@ public class MethodMapFormatExtTests
             ResolveMemberTyped(Synthesize("System", "IConvertible", "ToString",
                 new byte[] { 0x00, 0x01, 0x0E, 0x12, 0x05 }), "ToString", "My.Numeric"));
 
-        Assert.Contains("not wired in M5", ex.Message);
+        Assert.Contains("LOUD", ex.Message);
     }
 
     [Fact]

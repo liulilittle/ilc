@@ -76,13 +76,55 @@ public static partial class MethodRefResolver
                     returnTypeName: "System.Text.Encoding");
             case "GetEncoding":
                 // (int codePage) or (string name); the 3-arg overloads take
-                // fallbacks this runtime does not model.
+                // fallbacks this runtime does not model (documented deviation).
                 if (count == 1 && ps[0] == 0x08)
                     return I("il2cpp::runtime::icall_encoding_get_encoding_cp", 1, true, true, false,
                         new[] { "i" }, returnTypeName: "System.Text.Encoding");
                 if (count == 1 && ps[0] == 0x0E)
                     return I("il2cpp::runtime::icall_encoding_get_encoding_by_name", 1, true, true, false,
                         new[] { "" }, returnTypeName: "System.Text.Encoding");
+                if (count == 3 && ps[0] == 0x08 && ps[1] == 0x12 && ps[2] == 0x12)
+                    return I("il2cpp::runtime::icall_encoding_get_encoding_cp", 3, true, true, false,
+                        new[] { "i", "", "" }, returnTypeName: "System.Text.Encoding");
+                if (count == 3 && ps[0] == 0x0E && ps[1] == 0x12 && ps[2] == 0x12)
+                    return I("il2cpp::runtime::icall_encoding_get_encoding_by_name", 3, true, true, false,
+                        new[] { "", "", "" }, returnTypeName: "System.Text.Encoding");
+                return null;
+            case "GetDecoder":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_encoding_get_decoder", 0, true, true, true);
+                return null;
+            case "GetEncoder":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_encoding_get_encoder", 0, true, true, true);
+                return null;
+            case "GetEncodings":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_encoding_get_encodings", 0, true, true, false,
+                        returnTypeName: "System.Text.EncodingInfo[]");
+                return null;
+            case "RegisterProvider":
+                if (count == 1 && ps[0] == 0x12)
+                    return I("il2cpp::runtime::icall_encoding_register_provider", 1, false, false, false,
+                        new[] { "" });
+                return null;
+            case "get_DecoderFallback":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_encoding_get_decoder_fallback", 0, true, true, true);
+                return null;
+            case "set_DecoderFallback":
+                if (count == 1)
+                    return I("il2cpp::runtime::icall_encoding_set_decoder_fallback", 1, false, false, true,
+                        new[] { "" });
+                return null;
+            case "get_EncoderFallback":
+                if (count == 0)
+                    return I("il2cpp::runtime::icall_encoding_get_encoder_fallback", 0, true, true, true);
+                return null;
+            case "set_EncoderFallback":
+                if (count == 1)
+                    return I("il2cpp::runtime::icall_encoding_set_encoder_fallback", 1, false, false, true,
+                        new[] { "" });
                 return null;
             case "get_UTF8":
             case "get_Unicode":
@@ -189,6 +231,28 @@ public static partial class MethodRefResolver
                         new[] { "", "i", "i" });
                 if (owner == "System.Text.ASCIIEncoding" && count == 0)
                     return I("il2cpp::runtime::icall_encoding_ctor_ascii", 0, false, false, true);
+                // 轮 213: `new UTF8Encoding()` / `new UnicodeEncoding()` /
+                // `new UnicodeEncoding(bool, bool, bool)` -- the remaining
+                // net48 ctor shapes. UTF8Encoding() defaults encoderShouldEmit-
+                // UTF8Identifier = TRUE (net48: this() : base(UTF8_CODEPAGE) and
+                // Encoding.UTF8 carries emitBom=1 -- the runtime singleton getter
+                // pins page 65001/emitBom 1), so the emitted call appends the
+                // literal 1. UnicodeEncoding() == (false, true); its 3-arg form
+                // is (bigEndian, byteOrderMark, throwOnInvalidBytes) where the
+                // throw variant only selects the fallback policy, which this
+                // runtime models as the same replacement fallback -> the third
+                // argument is DROPPED (the documented out-of-scope decoder
+                // variant, identical to icall_encoding_ctor_utf8_2).
+                if (owner == "System.Text.UTF8Encoding" && count == 0)
+                    return I("il2cpp::runtime::icall_encoding_ctor_utf8", 1, false, false, true,
+                        new[] { "", "i" }, appendLiterals: new[] { "1" });
+                if (owner == "System.Text.UnicodeEncoding" && count == 0)
+                    return I("il2cpp::runtime::icall_encoding_ctor_unicode", 2, false, false, true,
+                        new[] { "", "i", "i" }, appendLiterals: new[] { "0", "1" });
+                if (owner == "System.Text.UnicodeEncoding" && count == 3
+                    && ps[0] == 0x02 && ps[1] == 0x02 && ps[2] == 0x02)
+                    return I("il2cpp::runtime::icall_encoding_ctor_unicode", 2, false, false, true,
+                        new[] { "", "i", "i", "drop" });
                 return null; // other Encoding ctors -> generated-name path
             case "GetPreamble":
                 // byte[] GetPreamble() -- the BOM bytes for the receiver's

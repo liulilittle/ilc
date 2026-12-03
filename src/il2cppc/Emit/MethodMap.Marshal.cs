@@ -764,7 +764,10 @@ public static partial class MethodRefResolver
                 if (ps.Length != 1 || !IsIntPtrByte(ps[0])) return null;
                 return I("il2cpp::runtime::icall_com_bstr_free", 1, false, false, false,
                     new[] { "n" });
-            default: return null;
+            default: throw new NotSupportedException(
+                $"LOUD whitelist (no interop marshaling domain): Marshal::{name} -- " +
+                "the AOT synchronous-completion model cannot represent interop marshaling ops " +
+                "[Reference Source mscorlib/system/runtime/interopservices/marshal.cs]");
         }
     }
 

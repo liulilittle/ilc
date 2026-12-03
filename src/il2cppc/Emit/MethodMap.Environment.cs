@@ -29,6 +29,11 @@ public static partial class MethodRefResolver
             case "get_CurrentDirectory":
             case "GetCurrentDirectory": return I("il2cpp::runtime::icall_environment_get_current_directory", 0, true, true, false);
             case "SetCurrentDirectory": return I("il2cpp::runtime::icall_environment_set_current_directory", 1, false, false, false);
+            // 轮 120: the PROPERTY setter spelling -- net48 declares
+            // set_CurrentDirectory on Environment, so a C# `Environment.CurrentDirectory = p`
+            // compiles to that MemberRef name (the method-name alias above
+            // never sees it). Same runtime icall, same (path) -> status ABI.
+            case "set_CurrentDirectory": return I("il2cpp::runtime::icall_environment_set_current_directory", 1, false, false, false);
             case "get_TickCount": return I("il2cpp::runtime::icall_environment_get_tick_count", 0, true, false, false);
             // netcore21+ audit surface: HasShutdownStarted -- constant false
             // (the simplified runtime never initiates shutdown while managed
@@ -39,6 +44,10 @@ public static partial class MethodRefResolver
             case "get_TickCount64": return I("il2cpp::runtime::icall_environment_get_tick_count64", 0, true, false, false, resultKind: "l");
             case "get_ProcessorCount":
             case "GetProcessorCount": return I("il2cpp::runtime::icall_environment_get_processor_count", 0, true, false, false);
+            // 轮 120: Environment.SystemPageSize -- the host memory page size
+            // in bytes (net48: GetSystemInfo.dwPageSize on Windows,
+            // sysconf(_SC_PAGESIZE) on POSIX; environment.cpp).
+            case "get_SystemPageSize": return I("il2cpp::runtime::icall_environment_get_system_page_size", 0, true, false, false);
             // D2 (diffenv001 env.workingset): the current process working
             // set in bytes. Returns int64 (ResultKind "l" -- the TickCount64
             // precedent); the probe asserts positivity only.
