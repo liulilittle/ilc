@@ -1,13 +1,15 @@
 // probe-grp-lazy-rs.cs -- W11 补红探针 ② (D5 / net48 Q8).
 //
-// net48: GroupBy(keySelector, resultSelector) is DEFERRED too -- the key
-// selector (once per source element) AND the result selector (once per bucket)
-// run on EVERY enumeration, and 0 times at construction. This runtime's
-// rsKind != 0 form returns a materialized ARRAY at call time (eager), so the
-// counts at create / pass1 / pass2 are the red signal. SCOPE GAP registered:
-// this probe is expected to stay RED against the current seat (rsKind != 0
-// deferred is NOT implemented in W11 first slice); it documents the gap with
-// an executable, byte-exact oracle-vs-runtime differential.
+// net48: GroupBy(keySelector, resultSelector) is DEFERRED -- the key selector
+// (once per source element) AND the result selector (once per bucket) run on
+// EVERY enumeration, and 0 times at construction. This runtime now matches:
+// the rsKind != 0 form constructs a DEFERRED grouping result (zero selector
+// calls) and re-runs both selectors on every top-level enumeration; the
+// enumerated elements are the result-selector TResult values. The counts at
+// create / pass1 / pass2 are the green signal (was the red SCOPE-GAP probe).
+//
+// The downstream surface (Count / Any / First / ToArray over the TResult
+// sequence) is asserted too: those values must equal the net48 lazy query's.
 //------------------------------------------------------------------------------
 using System;
 using System.Linq;
@@ -46,6 +48,15 @@ namespace Cases
             _keyCalls = 0; _resCalls = 0;
             foreach (var r in q) Console.WriteLine("[p2] " + r);
             Console.WriteLine("[p2_calls] key=" + _keyCalls + " res=" + _resCalls);
+
+            // Downstream surface over the deferred TResult sequence must see
+            // the same values as net48 (First/Count/Any/ToArray).
+            int[] ys = { 1, 2, 3, 4, 5, 6 };
+            var q2 = ys.GroupBy(x => x % 2, (k, vals) => k + ":" + vals.Count());
+            Console.WriteLine("count=" + q2.Count());
+            Console.WriteLine("any=" + q2.Any());
+            Console.WriteLine("first=" + q2.First());
+            Console.WriteLine("toarray=" + string.Join(",", q2.ToArray()));
         }
     }
 }

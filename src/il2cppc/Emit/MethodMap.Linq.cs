@@ -4532,12 +4532,12 @@ string? smListKind = LinqListKindOfElemByte(genArgs[0], genArgNames, 0)
                     // runtime narrows the callback result to (KeyKindFor).
                     var literals = new[] { ek, rk,
                         keyKind.ToString(System.Globalization.CultureInfo.InvariantCulture), "0" };
-                    var retType = rk == "0"
-                        ? "System.Linq.IGroupingResult"
-                        : rk == "1" ? "System.Int32[]"
-                        : rk == "3" ? "System.Int64[]"
-                        : rk == "4" ? "System.Double[]"
-                        : rk == "5" ? "System.Double[]" : "System.Object[]";
+                    // impl-grpresult: EVERY overload now returns the deferred
+                    // IGroupingResult object -- rsKind != 0 (the result-selector
+                    // form) enumerates the TResult values (net48 lazy), so the
+                    // result type must NOT be declared TResult[] (array
+                    // iteration is eager and bypasses the enumerator surface).
+                    var retType = "System.Linq.IGroupingResult";
                     // The result is ALWAYS a managed reference (a grouping
                     // result object or a result array), so the result temp is
                     // the Il2CppObject* slot (rv=true, rr=true).

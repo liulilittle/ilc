@@ -560,3 +560,14 @@ probe-filestream138  # GREEN anchor: FileStream remaining surface (轮 138)
 # because the probe assumed a missing destination is created; the oracle proved
 # otherwise and the runtime icall now matches (io.cpp icall_file_replace_backup).
 probe-filereplace140  # GREEN anchor: File.Replace net48 semantics (missing-dst throws, backup moves old bytes)
+
+# --- GroupBy resultSelector DEFERRED semantics (was SCOPE GAP, now green) ---
+# net48 GroupBy(keySelector, resultSelector) is lazy: construction runs NO
+# selector, and every top-level enumeration re-runs the key selector (once per
+# source element) plus the result selector (once per bucket), yielding TResult
+# values. The runtime now constructs a DEFERRED grouping result for rsKind != 0
+# too (linq_map.cpp), the enumerator/ToArray/First/Count/Any surface reads the
+# rsKind meta byte and materializes the TResult array on demand. The probe pins
+# the selector-call counts at create/pass1/pass2 AND the downstream surface
+# (First/Count/Any/ToArray) byte-exact against net48.
+probe-grp-lazy-rs  # GREEN anchor: GroupBy key+resultSelector deferred (zero-create, re-run per enumeration)

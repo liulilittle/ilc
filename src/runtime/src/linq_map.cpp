@@ -7529,18 +7529,56 @@ Il2CppObject* il2cpp_linq_group_by_full_key_cell(Il2CppArray* src, Il2CppObject*
                               srcKind, srcCell, /*deferred=*/1);
         return result;
     }
-    // rsKind != 0 (resultSelector): keep the EXISTING eager materialization.
-    // SCOPE GAP (registered, b5-gaps new seat): net48 also defers the
-    // result-selector form, but this runtime returns a plain result ARRAY that
-    // the transpiler tracks as an array -- there is no GroupingResult object
-    // to hold deferred state, so it stays eager in this seat.
-    Il2CppObject* result = BuildGroups(src, keySel, elemSel, kind, cmp, keyKind, srcKind, srcCell);
+    // rsKind != 0 (resultSelector): net48 ALSO defers this form -- construction
+    // invokes NO selector, and every enumeration re-runs the key selector (once
+    // per source element) plus the result selector (once per bucket). This seat
+    // returns the SAME deferred GroupingResult object as the rsKind == 0 form;
+    // the packed rsKind byte in meta tells the IGroupingResult surface (to_array
+    // / get_enumerator / first / to_list / select / count) that the enumerated
+    // elements are the result-selector TResult values, not the bucket objects.
     if (rsKind < 1 || rsKind > 5)
     {
         il2cpp_throw_not_supported_exception("GroupBy: unsupported TResult family code.");
     }
-    return reinterpret_cast<Il2CppObject*>(
-        ApplyResultSelector(result, resSel, rsKind, keyKind));
+    RequireArray(src);
+    RequireCallback(keySel, "keySelector");
+    if (elemSel != nullptr)
+    {
+        RequireCallback(elemSel, "elementSelector");
+    }
+    RequireCallback(resSel, "resultSelector");
+
+    EnsureGroupingClassesRegistered();
+    RootScope roots;
+    roots.Add(reinterpret_cast<void**>(&src));
+    roots.Add(reinterpret_cast<void**>(&keySel));
+    roots.Add(reinterpret_cast<void**>(&elemSel));
+    roots.Add(reinterpret_cast<void**>(&cmp));
+    roots.Add(reinterpret_cast<void**>(&resSel));
+    Il2CppObject* result = il2cpp_object_new(&g_groupingResultClass);
+    roots.Add(reinterpret_cast<void**>(&result));
+
+    Il2CppArray* groups = il2cpp_array_new(
+        nullptr, static_cast<int32_t>(sizeof(void*)), true, 0);
+    Il2CppLinqGroupingResult* r = AsGroupingResult(result);
+    r->groups = groups;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&r->groups),
+                         reinterpret_cast<Il2CppObject*>(groups));
+    r->count = 0;
+    r->src = reinterpret_cast<Il2CppObject*>(src);
+    il2cpp_write_barrier(reinterpret_cast<void**>(&r->src),
+                         reinterpret_cast<Il2CppObject*>(src));
+    r->keySel = keySel;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&r->keySel), keySel);
+    r->elemSel = elemSel;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&r->elemSel), elemSel);
+    r->cmp = cmp;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&r->cmp), cmp);
+    r->resSel = resSel;
+    il2cpp_write_barrier(reinterpret_cast<void**>(&r->resSel), resSel);
+    r->meta = GrpPackMeta(static_cast<int32_t>(kind), rsKind, keyKind,
+                          srcKind, srcCell, /*deferred=*/1);
+    return result;
 }
 
 // B4-1 (P0-04): the identity-key entry every pre-existing caller keeps using.
@@ -7883,6 +7921,21 @@ Il2CppObject* il2cpp_linq_grouping_result_get_enumerator(Il2CppObject* result)
     result = BeginView(result); // one rebuild per top-level enumeration (W11)
     RootScope roots;
     roots.Add(reinterpret_cast<void**>(&result));
+    const int32_t rsKind = GrpMetaByte(AsGroupingResult(result)->meta, 8);
+    if (rsKind >= 1)
+    {
+        // impl-grpresult: the result-selector form enumerates the TResult
+        // VALUES (ApplyResultSelector on the fresh bucket view), not the
+        // buckets. The result array carries the TResult family's element kind
+        // (int32/int64/double/float/ref cells), so the shared snapshot
+        // enumerator's get_Current dispatches on that family as usual.
+        Il2CppLinqGroupingResult* res = AsGroupingResult(result);
+        Il2CppArray* arr = ApplyResultSelector(result, res->resSel, rsKind,
+                                               GrpMetaByte(res->meta, 16));
+        roots.Add(reinterpret_cast<void**>(&arr));
+        return il2cpp::runtime::il2cpp_sortedlist_snapshot_get_enumerator(
+            reinterpret_cast<Il2CppObject*>(arr));
+    }
     const int32_t n = AsGroupingResult(result)->count;
     Il2CppArray* snap = il2cpp_array_new(
         nullptr, static_cast<int32_t>(sizeof(void*)), true, n);
@@ -10590,6 +10643,19 @@ Il2CppArray* il2cpp_linq_grouping_result_to_array(Il2CppObject* result)
     result = BeginView(result); // one rebuild per top-level enumeration (W11)
     RootScope roots;
     roots.Add(reinterpret_cast<void**>(&result));
+    const int32_t rsKind = GrpMetaByte(AsGroupingResult(result)->meta, 8);
+    if (rsKind >= 1)
+    {
+        // impl-grpresult: rsKind != 0 -- the result selector form. net48's
+        // GroupBy(key, resultSelector) is LAZY like the rsKind == 0 form, and
+        // its enumerated elements are the result-selector TResult values, not
+        // the bucket objects. BeginView above rebuilt a FRESH bucket view, so
+        // ApplyResultSelector now runs the result selector once per bucket
+        // against that fresh view (per-enumeration re-run semantics).
+        Il2CppLinqGroupingResult* res = AsGroupingResult(result);
+        return ApplyResultSelector(result, res->resSel, rsKind,
+                                   GrpMetaByte(res->meta, 16));
+    }
     const int32_t n = AsGroupingResult(result)->count;
     Il2CppArray* out = il2cpp_array_new(nullptr, sizeof(void*), true, n);
     roots.Add(reinterpret_cast<void**>(&out));
@@ -10628,9 +10694,56 @@ Il2CppObject* il2cpp_linq_grouping_result_first(Il2CppObject* result)
 {
     ThrowIfNullReceiver(result);
     result = BeginView(result); // one rebuild per top-level enumeration (W11)
-    if (AsGroupingResult(result)->count == 0)
+    Il2CppLinqGroupingResult* res = AsGroupingResult(result);
+    if (res->count == 0)
     {
         il2cpp_throw_invalid_operation_exception("Sequence contains no elements");
+    }
+    const int32_t rsKind = GrpMetaByte(res->meta, 8);
+    if (rsKind >= 1)
+    {
+        // impl-grpresult: the result-selector form's First is the FIRST TResult
+        // VALUE, not the first bucket. Materialize the whole fresh result view
+        // via the ApplyResultSelector kernel (so the result-selector key-family
+        // dispatch stays on ONE path) and yield element 0. net48 short-circuits
+        // after one bucket, but the observable value is identical; the cost
+        // difference only matters for a huge multi-bucket result and keeps this
+        // seat on the shared kernel instead of a second key-family leaf path.
+        RootScope roots;
+        roots.Add(reinterpret_cast<void**>(&result));
+        Il2CppArray* arr = ApplyResultSelector(result, res->resSel, rsKind,
+                                               GrpMetaByte(res->meta, 16));
+        roots.Add(reinterpret_cast<void**>(&arr));
+        if (arr == nullptr || arr->length < 1)
+        {
+            il2cpp_throw_invalid_operation_exception("Sequence contains no elements");
+        }
+        if (rsKind == 2)
+        {
+            // REFERENCE TResult: the cell IS the boxed string/object value.
+            Il2CppObject** slot = reinterpret_cast<Il2CppObject**>(
+                il2cpp_array_get_elem_ptr(arr, 0));
+            return *slot;
+        }
+        // VALUE TResult family: box the raw cell so the streaming C# side sees
+        // the net48 boxed value (an unboxed cell would be read as a garbage
+        // pointer by the reference carrier).
+        if (rsKind == 1)
+            return il2cpp_box_int32(nullptr, *reinterpret_cast<int32_t*>(
+                il2cpp_array_get_elem_ptr(arr, 0)));
+        if (rsKind == 3)
+            return runtime::icall_box_long(*reinterpret_cast<int64_t*>(
+                il2cpp_array_get_elem_ptr(arr, 0)));
+        // The ApplyResultSelector kernel stores BOTH the 8-byte double TResult
+        // (rsKind==4) and the float TResult (rsKind==5, widened to an 8-byte
+        // slot) as an 8-byte IEEE image; box through the double/float ABI.
+        if (rsKind == 4)
+            return runtime::icall_box_double(*reinterpret_cast<double*>(
+                il2cpp_array_get_elem_ptr(arr, 0)));
+        if (rsKind == 5)
+            return runtime::icall_box_float(static_cast<double>(
+                *reinterpret_cast<float*>(il2cpp_array_get_elem_ptr(arr, 0))));
+        il2cpp_throw_not_supported_exception("GroupBy: unsupported TResult family code.");
     }
     return il2cpp_linq_grouping_result_get_grouping(result, 0);
 }
@@ -10639,11 +10752,15 @@ Il2CppObject* il2cpp_linq_grouping_result_first_or_default(Il2CppObject* result)
 {
     ThrowIfNullReceiver(result);
     result = BeginView(result); // one rebuild per top-level enumeration (W11)
-    if (AsGroupingResult(result)->count == 0)
+    Il2CppLinqGroupingResult* res = AsGroupingResult(result);
+    if (res->count == 0)
     {
         return nullptr;
     }
-    return il2cpp_linq_grouping_result_get_grouping(result, 0);
+    // impl-grpresult: the result-selector form's FirstOrDefault is the FIRST
+    // TResult VALUE (aggregated exactly like the First overload above; an empty
+    // view falls through to null).
+    return il2cpp_linq_grouping_result_first(result);
 }
 
 bool il2cpp_linq_grouping_result_any(Il2CppObject* result)
