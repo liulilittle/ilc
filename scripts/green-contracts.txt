@@ -598,3 +598,10 @@ probe-int64mid  # GREEN anchor: int32->int64 promotion arithmetic must match net
 # latin-1 accents). Registering guards against any regression to the ASCII-only
 # shorthand.
 probe-unicode-literals  # GREEN anchor: Chinese/emoji/\u/latin-1 string literals match net48 (no silent drop)
+
+# probe-nested-try -- nested exception regions (transpiler-audit M1: "nested
+# try regions silently miscompiled": the old single-layer region emitter had no
+# nesting support). Current HEAD passes these byte-exact: outer try/catch wraps
+# inner try/finally, inner throw -> outer catch, 3-level finally chain, nested
+# try with inner catch. Registering guards the region stack.
+probe-nested-try  # GREEN anchor: nested try/catch/finally must match net48 (outer/inner/interleaved)
