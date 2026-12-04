@@ -606,9 +606,10 @@ probe-unicode-literals  # GREEN anchor: Chinese/emoji/\u/latin-1 string literals
 # try with inner catch. Registering guards the region stack.
 probe-nested-try  # GREEN anchor: nested try/catch/finally must match net48 (outer/inner/interleaved)
 
-# probe-srbase -- StreamReader/StreamWriter.BaseStream (publicapi-unmapped
-# gate NEW: these two had no mapping arm). The stream/encoding ctors record
-# the wrapped stream on Il2CppStreamObject.baseStream (slot 2, GC ref) and
-# get_BaseStream returns it. Mutation test (drop the record) turns the
-# identity assertions RED, so this pins the wiring.
-probe-srbase  # GREEN anchor: StreamReader/Writer.BaseStream identity (wrapped stream) matches net48
+# probe-srbase -- StreamReader/StreamWriter.BaseStream + StreamReader.EndOfStream
+# (publicapi-unmapped gate NEW items). The stream/encoding ctors record the
+# wrapped stream on Il2CppStreamObject.baseStream (slot 2, GC ref) and
+# get_BaseStream returns it; EndOfStream maps a peek == -1. Mutation tests
+# (drop the baseStream record / invert the peek==-1) each turn the assertions
+# RED, so this pins both wirings.
+probe-srbase  # GREEN anchor: StreamReader/Writer.BaseStream identity + EndOfStream match net48

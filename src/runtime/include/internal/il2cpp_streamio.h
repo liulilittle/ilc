@@ -356,6 +356,10 @@ int32_t icall_stream_read_char(Il2CppObject* self);
 // ObjectDisposedException (net48 oracle sr_peek_after_close=EX).
 int32_t icall_stream_peek(Il2CppObject* self);
 
+// StreamReader.EndOfStream (net48): true iff the reader is past the last
+// data unit. null receiver -> NullReferenceException; un-ctor'd -> false.
+int32_t icall_stream_get_end_of_stream(Il2CppObject* self);
+
 // MemoryStream.Capacity (net48): the memory backend's buffer allocation size
 // (int32). A CLOSED receiver throws ObjectDisposedException (net48 oracle
 // ms_capacity_after_close=EX); a non-memory receiver reports 0. Null receiver

@@ -273,6 +273,13 @@ public static partial class MethodRefResolver
                     return I("il2cpp::runtime::icall_stream_get_base_stream", 0, true, true, true,
                         returnTypeName: "System.IO.Stream");
                 return null;
+            case "get_EndOfStream":
+                // StreamReader.EndOfStream (net48): past the last unit (a peek
+                // sees -1). Only the reader receiver is mapped; a Stream or
+                // other owner falls through to default (LOUD if truly unmapped).
+                if (owner == "System.IO.StreamReader")
+                    return I("il2cpp::runtime::icall_stream_get_end_of_stream", 0, true, false, true);
+                return null;
             case "get_Capacity":
                 // MemoryStream.Capacity (batch 2026-10-05): the memory buffer
                 // allocation size (int32).

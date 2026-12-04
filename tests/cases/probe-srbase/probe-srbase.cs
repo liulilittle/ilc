@@ -29,5 +29,22 @@ public class Program
             var sr3 = new StreamReader(ms3, Console.OutputEncoding);
             Console.WriteLine("sr3_base_identity=" + ReferenceEquals(sr3.BaseStream, ms3));
         }
+        // publicapi gate NEW: StreamReader.EndOfStream.
+        using (var ms4 = new MemoryStream())
+        {
+            var sw4 = new StreamWriter(ms4);
+            sw4.Write("xyz");
+            sw4.Flush();
+            ms4.Position = 0;
+            var sr4 = new StreamReader(ms4);
+            Console.WriteLine("eos_init=" + sr4.EndOfStream);
+            sr4.Read();
+            Console.WriteLine("eos_mid=" + sr4.EndOfStream);
+            sr4.Read();
+            sr4.Read();
+            Console.WriteLine("eos_end=" + sr4.EndOfStream);
+            sr4.Read();
+            Console.WriteLine("eos_past=" + sr4.EndOfStream);
+        }
     }
 }

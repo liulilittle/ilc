@@ -3105,6 +3105,20 @@ int32_t icall_stream_peek(Il2CppObject* self)
     return StreamReaderPeekOrRead(StreamStateOf(self), true);
 }
 
+// StreamReader.EndOfStream (net48): true when the reader is positioned past
+// the last data unit. Peek() never consumes, so an EOS is exactly a peek
+// returning -1; a non-reader / un-ctor'd receiver reports false.
+int32_t icall_stream_get_end_of_stream(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    StreamState* state = StreamStateOf(self);
+    if (state == nullptr)
+    {
+        return 0;
+    }
+    return StreamReaderPeekOrRead(state, true) == -1 ? 1 : 0;
+}
+
 // MemoryStream.Capacity: the allocation stride of the memory backend buffer
 // (int32, net48). A closed receiver throws ObjectDisposedException (net48
 // oracle ms_capacity_after_close=EX); a non-memory receiver reports 0.
