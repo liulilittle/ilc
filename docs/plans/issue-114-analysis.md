@@ -65,11 +65,16 @@ expected.txt) committed with the fix.
   non-overlapping).
 
 ### 3.3 ctor_string (613-640)
-- `sb->chars = chars;` at line 632 is written WITHOUT `il2cpp_write_barrier`
-  (unlike ReplaceBuffer 150-151). The builder is freshly allocated
-  (object_new) so it lives in Gen0 and is always scanned by the collector —
-  the missing barrier is therefore benign in practice. **Inconsistency only,
-  not a bug.** A future refactor should add the barrier for uniformity.
+- **CORRECTION (2026-12-04, verified by mutation test):** 原 3.3 判断「632 行
+  缺 write barrier / benign」**有误**。当前代码 `icall_stringbuilder_ctor_string`
+  与 `CtorFromUnits` 均使用成对模式：`il2cpp_write_barrier(&sb->chars, chars)`
+  后跟必需的 `sb->chars = chars;`。
+- 语义要点：`il2cpp_write_barrier` **只做 GC 卡页标记，不写字段**
+  （gc.cpp 文档「called BEFORE every reference-field assignment ... obj->field
+  = value;」）；字段赋值必须由后续 store 完成。删除该 store 会使
+  `sb->chars` 为 null → 运行时崩溃（实测定 0xC0000005）。
+- 变异测试红证：删除 store → build_mingw/il2cpp_gen_exe.exe 崩溃 + run-tests
+  6 用例 FAIL → 恢复 → PASS。当前模式正确，无需修改。
 
 ### 3.4 append_o / AppendFormatArg (736-753)
 - `Append(object)` dispatches through `AppendFormatArg(&self, value)`:
@@ -105,9 +110,9 @@ expected.txt) committed with the fix.
   char[] bug corrupted data; the 3-arg bug lost the receiver.
 - No crash is reproducible on current HEAD across 52+ variants + the
   committed sbinsertcase probe + the full 415-case matrix (all PASS).
-- Latent risk areas (documented, not bugs): ctor_string missing write
-  barrier (benign, Gen0), AppendUnits memcpy aliasing (unreachable with
-  current callers).
+- Latent risk areas (documented, not bugs): AppendUnits memcpy aliasing
+  (unreachable with current callers; ctor_string's barrier+store pattern is
+  correct per the 3.3 correction).
 
 ## 5. What the user should provide to reproduce the ORIGINAL crash
 
