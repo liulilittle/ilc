@@ -583,3 +583,10 @@ probe-grp-lazy-rs  # GREEN anchor: GroupBy key+resultSelector deferred (zero-cre
 # it). The copy loop now reads through EOF, and the probe's copytoasync
 # asserts the full 8-byte destination byte-exact against net48.
 probe-stream139  # GREEN anchor: Stream async deterministic post-Wait surface (flush/read/write/copy + Correct CopyTo)
+
+# probe-int64mid -- int32->int64 promotion "middle" arithmetic (transpiler-audit
+# C3 residue: "int.MaxValue + 1L wraps to int32"). Guards that every promoted
+# form (int+1L, long.MaxValue*2L, int.MaxValue+(long)int.MinValue, mixed
+# const/variable) evaluates as int64 byte-exact against net48 -- no silent
+# int32 wrap on the way to the 64-bit result.
+probe-int64mid  # GREEN anchor: int32->int64 promotion arithmetic must match net48 (no int32 mid-wrap)
