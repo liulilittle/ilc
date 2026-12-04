@@ -2386,6 +2386,7 @@ void icall_stream_reader_ctor(Il2CppObject* self, Il2CppObject* stream)
     StreamState* shared = WrapStreamShared(self, stream);
     ReaderBomDetect(shared);
     AsStream(self)->handle = StreamHandleAlloc(shared);
+    AsStream(self)->baseStream = stream; // net48 get_BaseStream
 }
 
 // P2 IO-symmetry (2026-09-19): StreamReader(string path) -- net48 opens with
@@ -2468,6 +2469,7 @@ void icall_stream_reader_encoding_ctor(Il2CppObject* self, Il2CppObject* stream,
         ReaderBomDetect(shared);
     }
     AsStream(self)->handle = StreamHandleAlloc(shared);
+    AsStream(self)->baseStream = stream; // net48 get_BaseStream
 }
 
 // StreamReader(string path, Encoding[, bool[, int[, bool]]]): the same
@@ -2528,6 +2530,7 @@ void icall_stream_writer_encoding_ctor(Il2CppObject* self, Il2CppObject* stream,
     // net48: the preamble is written only when the stream starts empty.
     shared->writerBomPending = emitBom != 0 && il2cpp_stream_get_length(shared) == 0;
     AsStream(self)->handle = StreamHandleAlloc(shared);
+    AsStream(self)->baseStream = stream; // net48 get_BaseStream
 }
 
 void icall_stream_writer_encoding_ctor4(Il2CppObject* self, Il2CppObject* stream,
@@ -3765,6 +3768,14 @@ void icall_binary_writer_ctor(Il2CppObject* self, Il2CppObject* stream)
 // null for a never-ctor'd / non-binary receiver; a null receiver throws
 // NullReferenceException first.
 Il2CppObject* icall_binary_get_base_stream(Il2CppObject* self)
+{
+    ThrowIfNullReceiver(self);
+    return AsStream(self)->baseStream;
+}
+
+// StreamReader/StreamWriter.BaseStream (net48): the wrapped stream recorded
+// by the stream/encoding ctors (same slot 2). null for never-ctor'd receivers.
+Il2CppObject* icall_stream_get_base_stream(Il2CppObject* self)
 {
     ThrowIfNullReceiver(self);
     return AsStream(self)->baseStream;

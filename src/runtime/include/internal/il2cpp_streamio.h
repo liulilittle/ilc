@@ -604,6 +604,12 @@ void icall_binary_writer_ctor(Il2CppObject* self, Il2CppObject* stream);
 // NullReferenceException.
 Il2CppObject* icall_binary_get_base_stream(Il2CppObject* self);
 
+// StreamReader.BaseStream / StreamWriter.BaseStream (net48): the wrapped
+// stream object passed to the ctors (also slot 2 of Il2CppStreamObject). The
+// stream/encoding ctors record it; a never-ctor'd / path-based receiver
+// returns null. Null receiver -> NullReferenceException.
+Il2CppObject* icall_stream_get_base_stream(Il2CppObject* self);
+
 // BinaryWriter.Write(...): append the fixed-width little-endian encoding /
 // the 7-bit-length-prefixed string to the wrapped stream at its current
 // position. A null string writes the empty string (a single 0x00 length

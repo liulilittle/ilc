@@ -263,6 +263,16 @@ public static partial class MethodRefResolver
                 throw new NotSupportedException(
                     $"LOUD whitelist (net48 has no such overload): Peek with {count} arg(s) -- net48 has only " +
                     "the 0-arg form [Reference Source streamreader.cs:353]");
+            case "get_BaseStream":
+                // StreamReader.BaseStream / StreamWriter.BaseStream (net48): the
+                // wrapped stream object recorded by the stream/encoding ctors
+                // (slot 2 of Il2CppStreamObject). BinaryReader/Writer route to
+                // their own icall in MethodMap.BinaryIO.cs; here the reader/
+                // writer text wrappers return the same slot.
+                if (owner == "System.IO.StreamReader" || owner == "System.IO.StreamWriter")
+                    return I("il2cpp::runtime::icall_stream_get_base_stream", 0, true, true, true,
+                        returnTypeName: "System.IO.Stream");
+                return null;
             case "get_Capacity":
                 // MemoryStream.Capacity (batch 2026-10-05): the memory buffer
                 // allocation size (int32).
