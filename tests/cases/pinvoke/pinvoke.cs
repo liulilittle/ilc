@@ -23,5 +23,13 @@ namespace Cases { public static class Pinvoke {
         // string's content: 10 or 2 instead of 6 here).
         Console.WriteLine(concat_len("hello", "x"));  // 6
         Console.WriteLine(concat_len("", "abcdef"));  // 6
+        // audit M3: Ansi marshalling must NOT truncate at 4096 bytes (the
+        // old rotating 4096 static buffer cut longer payloads silently; the
+        // alloc path used by the transpiler is unbounded). net48 must return
+        // the full lengths below.
+        Console.WriteLine(strlen_wrap(new string('x', 4095)));
+        Console.WriteLine(strlen_wrap(new string('x', 4096)));
+        Console.WriteLine(strlen_wrap(new string('x', 4097)));
+        Console.WriteLine(strlen_wrap(new string('x', 8000)));
     }
 }}
