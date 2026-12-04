@@ -590,3 +590,11 @@ probe-stream139  # GREEN anchor: Stream async deterministic post-Wait surface (f
 # const/variable) evaluates as int64 byte-exact against net48 -- no silent
 # int32 wrap on the way to the 64-bit result.
 probe-int64mid  # GREEN anchor: int32->int64 promotion arithmetic must match net48 (no int32 mid-wrap)
+
+# probe-unicode-literals -- non-ASCII string literal surface (transpiler-audit
+# M2: "non-ASCII literal silently dropped": byte >=0x80 skipped by
+# il2cpp_string_new_from_cs, console emitted '?'). Current HEAD passes these
+# utf-16 string-literal paths byte-exact (Chinese / emoji / mixed / \u escapes /
+# latin-1 accents). Registering guards against any regression to the ASCII-only
+# shorthand.
+probe-unicode-literals  # GREEN anchor: Chinese/emoji/\u/latin-1 string literals match net48 (no silent drop)
