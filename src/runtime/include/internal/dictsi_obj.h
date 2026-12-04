@@ -220,6 +220,8 @@ void icall_dict_si_on_deserialization(Il2CppObject* self, Il2CppObject* sender);
 void icall_dict_si_keycollection_ctor(Il2CppObject* self, Il2CppObject* dictionary);
 void icall_dict_si_valuecollection_ctor(Il2CppObject* self, Il2CppObject* dictionary);
 void icall_dict_si_copy_to_array(Il2CppObject* self, Il2CppObject* array, int32_t index);
+void icall_dict_si_copy_to(Il2CppObject* self, Il2CppObject* array, int32_t arrayIndex);
+int32_t icall_dict_si_get_is_read_only(Il2CppObject* self);
 
 } // namespace runtime
 } // namespace il2cpp
